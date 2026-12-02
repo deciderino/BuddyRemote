@@ -1,6 +1,6 @@
 # BuddyRemote manual
 
-This manual covers BuddyRemote **1.3.1** in detail. For a short overview, see the [README](../README.md).
+This manual covers BuddyRemote **1.4.1** in detail. For a short overview, see the [README](../README.md).
 
 **Contents**
 
@@ -271,7 +271,7 @@ The AppImage bundles the following components unmodified, each under its own lic
 | [SDL2](https://www.libsdl.org/) and [PySDL2](https://github.com/py-sdl/py-sdl2) | Gamepad input | SDL2: zlib · PySDL2: Public Domain (CC0) / zlib |
 | xcb-util libraries | X11 / XWayland support of Qt | MIT/X11 licenses, see the included copyright files |
 
-The MoonDeck CLI is a nightly build of [MoonDeck](https://github.com/MoonDeckTeam/moondeck) (commit [`de3f5e4`](https://github.com/MoonDeckTeam/moondeck/tree/de3f5e42f400e44318d47d0597c0c78ebb2bb934), nightly of 2026-11-12); its source code is available there. MoonDeck Buddy itself is not bundled; it runs on your hosts.
+The MoonDeck CLI is a nightly build of [MoonDeck](https://github.com/MoonDeckTeam/moondeck) (commit [`820b7de`](https://github.com/MoonDeckTeam/moondeck/tree/820b7de67c6d04fac1da37a62a9a92780578eb7d), nightly of 2026-11-25); its source code is available there. MoonDeck Buddy itself is not bundled; it runs on your hosts.
 
 ---
 

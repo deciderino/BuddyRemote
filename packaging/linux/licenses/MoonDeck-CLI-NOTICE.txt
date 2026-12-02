@@ -1,11 +1,11 @@
 Bundled third-party binary: moondeck-cli (file: moondeck-cli-linux.bin)
 Project:  MoonDeck by FrogTheFrog (MoonDeckTeam) - https://github.com/MoonDeckTeam/moondeck
 License:  GNU General Public License v3.0 (see MoonDeck-CLI-GPL-3.0.txt)
-Release:  "nightly" (published 2026-11-12T22:26:09Z)
-Source:   tag "nightly" -> commit de3f5e42f400e44318d47d0597c0c78ebb2bb934
-          https://github.com/MoonDeckTeam/moondeck/tree/de3f5e42f400e44318d47d0597c0c78ebb2bb934
+Release:  "nightly" (published 2026-11-25T11:36:56Z)
+Source:   tag "nightly" -> commit 820b7de67c6d04fac1da37a62a9a92780578eb7d
+          https://github.com/MoonDeckTeam/moondeck/tree/820b7de67c6d04fac1da37a62a9a92780578eb7d
           (CLI source: defaults/python/cli.py + defaults/python/lib, built with Nuitka onefile
            by .github/workflows/build.yaml; it in turn bundles Python and the packages in
            defaults/python/requirements.txt under their own licenses)
-SHA-256:  347b4716e108e4234568fcf8f19801e156ad78a8548a2d834f3bbbb0a10aafbf
+SHA-256:  8da306355eab455348c5bcf138a3bdf024f1ee26be8e9176ce9244768ffa4398
 The binary is redistributed unmodified.

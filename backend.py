@@ -28,7 +28,7 @@ def bundled_cli_info() -> dict | None:
     return d if isinstance(d, dict) else None
 
 def bundled_cli_label() -> str:
-    """Short label of the bundled CLI for the 1.3.1 UI: 'nightly de3f5e4' (packaged), 'nightly'
+    """Short label of the bundled CLI for the 1.3.1 UI: 'nightly 820b7de' (packaged), 'nightly'
     (source mode / no version file)."""
     info = bundled_cli_info() or {}
     ver = str(info.get("version") or "").strip() or "nightly"

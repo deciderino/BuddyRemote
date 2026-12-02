@@ -3,9 +3,15 @@
 All notable changes to BuddyRemote are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
-Versions are plain numbers (`1.0`, `1.2`, `1.3`, `1.3.1`, `1.4`); there was no 1.1 release.
+Versions are plain numbers (`1.0`, `1.2`, `1.3`, `1.3.1`, `1.4`, `1.4.1`); there was no 1.1 release.
 
 ## [Unreleased]
+
+## [1.4.1] - 2026-12-02
+
+### Changed
+
+- **Bundled MoonDeck CLI updated** to the MoonDeck nightly of 2026-11-25 (commit `820b7de`, was `de3f5e4` from 2026-11-12; SHA-256 Linux `8da30635…`, Windows `7fd9657a…`). It speaks the same Buddy API (9), and the commands BuddyRemote uses (`host pair`, `host wake`, `host list --json`, `host scan --dry --json`, `host shutdown/restart/suspend/hibernate`, `steam launch`, `steam close`) have the same options and output. The MoonDeck changes since `de3f5e4` are in the Decky plugin (optional WOL prompt when a host is offline, status polling after relogin), not in the CLI commands. Power and wake behaviour in BuddyRemote is unchanged.
 
 ## [1.4] - 2026-11-15
 
@@ -263,7 +269,8 @@ Versions are plain numbers (`1.0`, `1.2`, `1.3`, `1.3.1`, `1.4`); there was no 1
 
 - First release: a Linux GUI for MoonDeck Buddy with wake, shut down, restart and suspend, pairing with automatic MAC detection, multiple hosts, a tray icon, an automatic MoonDeck CLI download with checksum verification, and optional logging.
 
-[Unreleased]: https://github.com/deciderino/BuddyRemote/compare/1.4...HEAD
+[Unreleased]: https://github.com/deciderino/BuddyRemote/compare/1.4.1...HEAD
+[1.4.1]: https://github.com/deciderino/BuddyRemote/compare/1.4...1.4.1
 [1.4]: https://github.com/deciderino/BuddyRemote/compare/1.3.1...1.4
 [1.3.1]: https://github.com/deciderino/BuddyRemote/compare/1.3...1.3.1
 [1.3]: https://github.com/deciderino/BuddyRemote/compare/1.2...1.3
