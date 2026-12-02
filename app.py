@@ -62,6 +62,7 @@ from PyQt6.QtWidgets import (
     QAbstractButton,
     QApplication,
     QBoxLayout,
+    QCheckBox,
     QComboBox,
     QDialog,
     QFormLayout,
@@ -92,6 +93,7 @@ from PyQt6.QtWidgets import (
 )
 
 import backend  # 1.3.1: custom CLI state, Buddy API mismatch, CLI update check
+import bootpicker  # 1.5: optional bootpicker per host (HTTP client + boot-tile flow, no Qt)
 import cacerts  # system CA store lookup for HTTPS to GitHub (no Qt, nothing bundled)
 import tiles  # host tiles: data model, templates, grid/collision logic (no Qt)
 from backend import (
@@ -133,6 +135,8 @@ class Signals(QObject):
     action_started = pyqtSignal(str, str, str)  # host_id, name, action
     action_done = pyqtSignal(str, str, str, bool, str)  # host_id, name, action, success, message
     cli_state = pyqtSignal(str, str, str)  # custom CLI: state ('ok'/'failed'/'missing'/'off'), path, reason
+    bp_progress = pyqtSignal(str, str, str, str)  # bootpicker: host_id, name, phase, boot_id
+    bp_done = pyqtSignal(str, str, dict)  # bootpicker: host_id, name, bootpicker.Result (+ "target")
 
 # ---------------------------------------------------------------------------
 
@@ -392,6 +396,7 @@ class HostRow(QFrame):
             self.grid.setColumnStretch(c, 1)
         by_row = {}
         self.empty_lbl = None
+        self.bp_buttons = []        # (button, tile) bootpicker boot tiles (1.5, opt-in per host)
         if self.editing:
             self._build_editor(root, indent)
         else:
@@ -409,7 +414,8 @@ class HostRow(QFrame):
                     if lp:
                         lp.watch(w)
             root.addLayout(self.grid)
-            if not self._tiles:
+            self._build_bootpicker(root, indent, lp)
+            if not self._tiles and not self.bp_buttons:
                 self.empty_lbl = QLabel(t("tiles_all_hidden"))
                 self.empty_lbl.setObjectName("hostSub")
                 self.empty_lbl.setWordWrap(True)
@@ -421,7 +427,8 @@ class HostRow(QFrame):
             self.nav_buttons = [self.editor] + self.hidden_btns + [self.details_btn, self.conn_btn]
         else:
             self.nav_rows = ([[self.conn_btn], [self.details_btn]]
-                             + [[w for _, w in sorted(by_row[r], key=lambda x: x[0])] for r in sorted(by_row)])
+                             + [[w for _, w in sorted(by_row[r], key=lambda x: x[0])] for r in sorted(by_row)]
+                             + ([[b for b, _ in self.bp_buttons]] if self.bp_buttons else []))
             self.nav_buttons = ([b for row in self.nav_rows[2:] for b in row]
                                 + [self.details_btn, self.conn_btn])
         if lp:
@@ -436,6 +443,48 @@ class HostRow(QFrame):
             self.checking = self.app.cfg.get("settings", {}).get("auto_status", True)
         self._render()
         self._lock_rows()
+
+    # --- bootpicker boot tiles (1.5) --------------------------------------------------
+    def _build_bootpicker(self, root, indent, lp):
+        """One button per cached boot entry ("Start Windows"), below the grid. Only
+        when the host has the bootpicker switch on (and a key); otherwise nothing at
+        all is added and the card is exactly as before. The buttons stay clickable when
+        the PC is off or runs an OS: the click flow (MainWindow.do_bootpicker) decides."""
+        bp = tiles.bootpicker_tiles(self.host)
+        if not bp:
+            return
+        box = QHBoxLayout()
+        box.setContentsMargins(indent, 2, 0, 0)
+        box.setSpacing(self.SPACING)
+        running = getattr(self.app, "_bp_running", {}).get(self.host.get("id"))
+        for tile in bp:
+            b = QPushButton(tile["label"])
+            b.setProperty("baseText", tile["label"])
+            b.setProperty("bootpicker", True)
+            b.setProperty("navKey", "bp_" + tile["boot_id"])
+            b.setProperty("touchRole", "action")
+            b.setProperty("tileSize", "mittel")
+            b.setToolTip(t("bp_tile_tip", label=tile["boot_label"], id=tile["boot_id"]))
+            b.setMinimumWidth(1)
+            b.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Fixed)
+            b.clicked.connect(lambda _, tl=tile: self.app.do_bootpicker(self.host, tl))
+            b.installEventFilter(self.app)
+            if lp:
+                lp.watch(b)
+            box.addWidget(b)
+            self.bp_buttons.append((b, tile))
+        box.addStretch(1)
+        root.addLayout(box)
+        if running:
+            self.set_bp_state(*running)
+
+    def set_bp_state(self, boot_id, text):
+        """bootpicker flow running: the clicked boot tile shows the phase (None: back to normal)."""
+        for b, tile in self.bp_buttons:
+            on = bool(text) and tile["boot_id"] == boot_id
+            full = text if on else b.property("baseText")
+            b.setText(full)
+            b.setToolTip(full if on else t("bp_tile_tip", label=tile["boot_label"], id=tile["boot_id"]))
 
     # --- edit mode -----------------------------------------------------------------
     def _build_editor(self, root, indent):
@@ -2030,6 +2079,36 @@ class DiscoveryRow(QPushButton):
             self.setFocusPolicy(Qt.FocusPolicy.NoFocus)
 
 
+def bootpicker_default_name(label: str) -> str:
+    """Default boot tile text: "Start Windows Boot Manager" / "Windows Boot Manager starten"."""
+    return t("bp_default_name", label=label)
+
+
+def bootpicker_query(ip: str, port: int, key: str, buddy_port: int):
+    """"Booteinträge abfragen" (worker thread): (True, [{id, label, default}]) or
+    (False, (reason, detail)); reason 'buddy' | 'offline' | 'unauthorized' | 'http' |
+    'protocol' | 'empty'. The key is never logged."""
+    client = bootpicker.Client(ip, port, key)
+    try:
+        client.health()
+    except bootpicker.Unauthorized as e:
+        return False, ("unauthorized", str(e))
+    except bootpicker.BootpickerError as e:
+        if check_buddy_api(ip, buddy_port, timeout=2.0)[0]:
+            return False, ("buddy", "")
+        return False, ("offline" if e.kind == "network" else e.kind, str(e))
+    try:
+        found = client.boots()
+    except bootpicker.Unauthorized as e:
+        return False, ("unauthorized", str(e))
+    except bootpicker.BootpickerError as e:
+        return False, ("offline" if e.kind == "network" else e.kind, str(e))
+    if not found:
+        return False, ("empty", "")
+    log.info("bootpicker %s:%s: %d boot entries", ip, port, len(found))
+    return True, found
+
+
 class HostDialog(QDialog):
     """Add a host / connection settings of a host.
     Adding: connection fields + tile template (read-only preview).
@@ -2106,6 +2185,7 @@ class HostDialog(QDialog):
             hint.setObjectName("dlgHint")
             hint.setWordWrap(True)
             left.addWidget(hint)
+        self._build_bootpicker(left, light)
 
         # --- GameStream auto-discovery (adding only, optional) ----------------------
         self.search_btn = None
@@ -2137,6 +2217,164 @@ class HostDialog(QDialog):
         self._sync()
         install_dialog_nav(self)
         fit_dialog_to_screen(self)
+
+    # --- bootpicker (1.5, optional, off by default) -----------------------------------
+    def _build_bootpicker(self, left, light):
+        """Switch "Bootpicker"; only when it is on: port, key, "Booteinträge abfragen"
+        and the cached entries (tile name editable, show/hide). Switch off = the host
+        is saved exactly as before (no bootpicker fields are added)."""
+        h = self.host or {}
+        self._bp_entries = bootpicker.entries(h)
+        self._bp_result = None
+        self._bp_rows = []
+        self.bp_check = QCheckBox(t("bp_enable"))
+        self.bp_check.setToolTip(t("bp_enable_tip"))
+        self.bp_check.setChecked(bootpicker.enabled(h))
+        left.addWidget(self.bp_check)
+        self.bp_box = QWidget()
+        bl = QVBoxLayout(self.bp_box)
+        bl.setContentsMargins(0, 0, 0, 0)
+        bl.setSpacing(8)
+        form = QFormLayout()
+        form.setSpacing(10)
+        self.bp_port_edit = QLineEdit(str(bootpicker.port_of(h)))
+        self.bp_port_edit.setValidator(QIntValidator(1, 65535, self.bp_port_edit))
+        self.bp_port_edit.setPlaceholderText(str(bootpicker.DEFAULT_PORT))
+        self.bp_key_edit = QLineEdit(str(h.get("bootpicker_key") or ""))
+        self.bp_key_edit.setEchoMode(QLineEdit.EchoMode.Password)
+        self.bp_key_edit.setPlaceholderText(t("bp_key_placeholder"))
+        form.addRow(t("bp_port"), self.bp_port_edit)
+        form.addRow(t("bp_key"), self.bp_key_edit)
+        bl.addLayout(form)
+        self.bp_error = QLabel()
+        self.bp_error.setStyleSheet(f"color: {ui_colors(light)['err']};")
+        self.bp_error.setWordWrap(True)
+        self.bp_error.setVisible(False)
+        bl.addWidget(self.bp_error)
+        self.bp_query_btn = QPushButton(t("bp_query"))
+        self.bp_query_btn.setToolTip(t("bp_query_tip"))
+        self.bp_query_btn.clicked.connect(self.start_bp_query)
+        bl.addWidget(self.bp_query_btn)
+        self.bp_state = QLabel()
+        self.bp_state.setObjectName("dlgHint")
+        self.bp_state.setWordWrap(True)
+        bl.addWidget(self.bp_state)
+        self.bp_list = QGridLayout()
+        self.bp_list.setHorizontalSpacing(8)
+        self.bp_list.setVerticalSpacing(4)
+        self.bp_list.setColumnStretch(1, 1)
+        bl.addLayout(self.bp_list)
+        left.addWidget(self.bp_box)
+        self._bp_timer = QTimer(self)
+        self._bp_timer.setInterval(100)
+        self._bp_timer.timeout.connect(self._poll_bp_query)
+        self.bp_check.toggled.connect(self._bp_toggled)
+        self.bp_key_edit.textChanged.connect(lambda _: self.bp_error.setVisible(False))
+        self.bp_port_edit.textChanged.connect(lambda _: self.bp_error.setVisible(False))
+        self._bp_fill_list()
+        self.bp_box.setVisible(self.bp_check.isChecked())
+
+    def _bp_toggled(self, on):
+        self.bp_box.setVisible(on)
+        self.bp_error.setVisible(False)
+        self.adjustSize()
+
+    def _bp_fill_list(self):
+        self._bp_store_names()
+        while self.bp_list.count():
+            w = self.bp_list.takeAt(0).widget()
+            if w is not None:
+                w.deleteLater()
+        self._bp_rows = []
+        if not self._bp_entries:
+            self.bp_state.setText(t("bp_no_entries"))
+            return
+        self.bp_state.setText(t("bp_entries_hint"))
+        for i, e in enumerate(self._bp_entries):
+            vis = QCheckBox()
+            vis.setChecked(e["sichtbar"])
+            vis.setToolTip(t("bp_entry_visible"))
+            name = QLineEdit(e["name"] or bootpicker_default_name(e["label"]))
+            name.setToolTip(t("bp_tile_tip", label=e["label"], id=e["id"]))
+            info = QLabel(f'{e["id"]} · {e["label"]}')
+            info.setObjectName("dlgHint")
+            self.bp_list.addWidget(vis, i, 0)
+            self.bp_list.addWidget(name, i, 1)
+            self.bp_list.addWidget(info, i, 2)
+            self._bp_rows.append((e, vis, name))
+
+    def _bp_store_names(self):
+        """Copy the edited tile names / show flags back into self._bp_entries."""
+        for e, vis, name in getattr(self, "_bp_rows", []):
+            e["sichtbar"] = vis.isChecked()
+            e["name"] = name.text().strip() or bootpicker_default_name(e["label"])
+
+    def _bp_port(self) -> int | None:
+        txt = self.bp_port_edit.text().strip()
+        if not txt:
+            return bootpicker.DEFAULT_PORT
+        try:
+            port = int(txt)
+        except ValueError:
+            return None
+        return port if 1 <= port <= 65535 else None
+
+    def _bp_fail(self, text, widget=None):
+        self.bp_error.setText(text)
+        self.bp_error.setVisible(True)
+        if widget is not None:
+            widget.setFocus()
+
+    def start_bp_query(self):
+        """GET /boots in a worker thread. Only works while the host sits in the
+        bootpicker window (GET /health answers, MoonDeck Buddy does not)."""
+        if self._bp_timer.isActive():
+            return
+        ip = self.ip_edit.text().strip()
+        port, key = self._bp_port(), self.bp_key_edit.text().strip()
+        if not ip or port is None or not key:
+            if not ip:
+                self._bp_fail(t("bp_need_ip"), self.ip_edit)
+            elif port is None:
+                self._bp_fail(t("port_invalid"), self.bp_port_edit)
+            else:
+                self._bp_fail(t("bp_key_required"), self.bp_key_edit)
+            return
+        self.bp_error.setVisible(False)
+        self.bp_query_btn.setEnabled(False)
+        self.bp_state.setText(t("bp_query_running"))
+        buddy_port = self._port() or 59999
+        box = {}
+        self._bp_result = box
+
+        def worker():
+            box["r"] = bootpicker_query(ip, port, key, buddy_port)
+        threading.Thread(target=worker, daemon=True).start()
+        self._bp_timer.start()
+
+    def _poll_bp_query(self):
+        box = self._bp_result
+        if box is None or "r" not in box:
+            return
+        self._bp_timer.stop()
+        self._bp_result = None
+        self.bp_query_btn.setEnabled(True)
+        ok, data = box["r"]
+        if not ok:
+            self._bp_fill_list()
+            self._bp_fail(t(f"bp_query_{data[0]}", detail=data[1]))
+            return
+        self._bp_store_names()
+        self._bp_entries = bootpicker.merge_entries(self._bp_entries, data, bootpicker_default_name)
+        self._bp_fill_list()
+        self.bp_state.setText(t("bp_query_ok", n=len(data)))
+
+    def _bp_data(self) -> dict | None:
+        """Fields to save; None when the switch is on but the input is not valid."""
+        self._bp_store_names()
+        return {"bootpicker_enabled": True, "bootpicker_port": self._bp_port(),
+                "bootpicker_key": self.bp_key_edit.text().strip(),
+                "bootpicker_entries": [dict(e) for e in self._bp_entries]}
 
     # --- GameStream auto-discovery ---------------------------------------------------
     DISC_VISIBLE_ROWS = 3.5     # from 4 results the list scrolls (dialog fits 1280x800)
@@ -2292,6 +2530,8 @@ class HostDialog(QDialog):
     def done(self, r):
         if getattr(self, "_disc_timer", None) is not None:
             self._disc_timer.stop()      # a late search result is dropped
+        if getattr(self, "_bp_timer", None) is not None:
+            self._bp_timer.stop()        # a late bootpicker answer is dropped
         super().done(r)
 
     def _apply_template(self):
@@ -2342,6 +2582,13 @@ class HostDialog(QDialog):
             self.port_edit.setFocus()
             self.port_edit.selectAll()
             return
+        if self.bp_check.isChecked():
+            if self._bp_port() is None:
+                self._bp_fail(t("port_invalid"), self.bp_port_edit)
+                return
+            if not self.bp_key_edit.text().strip():
+                self._bp_fail(t("bp_key_required"), self.bp_key_edit)
+                return
         super().accept()
 
     def get_data(self) -> dict | None:
@@ -2356,6 +2603,11 @@ class HostDialog(QDialog):
             "mac": self.mac_edit.text().strip() or None,
             "buddy_port": self._port() or 59999,
         })
+        if self.bp_check.isChecked():
+            data.update(self._bp_data())
+        elif "bootpicker_enabled" in data:
+            # switched off: no tiles, no polling; key, port and entries stay for later
+            data["bootpicker_enabled"] = False
         if self.host is None:
             # the chosen template, exact positions, current layout revision
             data["aktionen"] = tiles.copy_tiles(self._tiles)
@@ -2922,6 +3174,9 @@ class MainWindow(QMainWindow):
         self.signals.action_done.connect(self.on_action_done)
         # custom MoonDeck CLI (Options › Dateien): state changes come from any thread
         self.signals.cli_state.connect(self.on_cli_state)
+        self.signals.bp_progress.connect(self.on_bp_progress)
+        self.signals.bp_done.connect(self.on_bp_done)
+        self._bp_running = {}      # host_id -> (boot_id, tile text) while a boot flow runs
         self._cli_toast_for = None          # (state, path) the A4 toast was shown for
         backend.set_cli_listener(self.signals.cli_state.emit)
         backend.set_custom_cli(self.cfg["settings"].get("custom_cli", ""))
@@ -4110,6 +4365,8 @@ class MainWindow(QMainWindow):
             return
         if getattr(self, "_editing", False):
             txt = t("state_edit")
+        elif getattr(self, "_bp_status", None):
+            txt = next(reversed(self._bp_status.values()))      # bootpicker flow phase
         elif getattr(self, "_busy_hosts", None):
             txt = t("state_working")
         else:
@@ -4580,6 +4837,94 @@ class MainWindow(QMainWindow):
                 self.action_locks[hid].release()
 
         threading.Thread(target=worker, daemon=True).start()
+
+    # --- bootpicker boot tile (1.5) ------------------------------------------------------
+    def do_bootpicker(self, host: dict, tile: dict):
+        """Click on a boot tile: wake (PC off) or restart (Buddy answers) with the
+        EXISTING actions, wait for the bootpicker window, then POST /boot. Runs in a
+        worker thread under the same per-host action lock as every other action."""
+        hid = host["id"]
+        name = host.get("name", host.get("ip"))
+        if not bootpicker.enabled(host) or not host.get("bootpicker_key"):
+            return
+        if self.cfg["settings"].get("confirm_actions", True):
+            if QMessageBox.question(self, t("app_title"), t("confirm_bootpicker", name=name, target=tile["label"]),
+                                    _YES_NO, _NO) != QMessageBox.StandardButton.Yes:
+                return
+        if hid not in self.action_locks:
+            self.action_locks[hid] = threading.Lock()
+        if not self.action_locks[hid].acquire(blocking=False):
+            notify(self, t("action_running"), kind="info")
+            return
+        h = dict(host)
+        entry = {"id": tile["boot_id"], "label": tile["boot_label"]}
+        self._bp_running[hid] = (tile["boot_id"], t("bp_phase_start"))
+        self._busy_hosts = getattr(self, "_busy_hosts", set()) | {hid}
+        self.log_output(f"[{name}] Bootpicker: {tile['label']} ({tile['boot_id']})")
+        r = self.host_rows.get(hid)
+        if r:
+            r.set_bp_state(tile["boot_id"], t("bp_phase_start"))
+        self._update_state_lbl()
+
+        def progress(code, **kw):
+            self.signals.bp_progress.emit(hid, name, code, kw.get("boot_id", ""))
+
+        def worker():
+            res = {"ok": False, "code": "network", "detail": ""}
+            try:
+                client = bootpicker.Client(h["ip"], bootpicker.port_of(h), h.get("bootpicker_key", ""))
+                res = dict(bootpicker.run_boot_flow(
+                    client, entry,
+                    buddy_up=lambda: check_buddy_api(h["ip"], h.get("buddy_port", 59999), timeout=2.0)[0],
+                    ping_up=lambda: ping_icmp(h["ip"]),
+                    wake=lambda: self._run_action(h, "wake"),          # existing action, unchanged
+                    restart=lambda: self._run_action(h, "restart"),    # existing action, unchanged
+                    has_mac=bool(h.get("mac")),
+                    progress=progress))
+            except Exception as e:
+                log.exception("bootpicker flow %s", name)
+                res = {"ok": False, "code": "network", "detail": str(e)}
+            finally:
+                self.action_locks[hid].release()
+            res["target"] = tile["label"]
+            self.signals.bp_done.emit(hid, name, res)
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    def on_bp_progress(self, hid: str, name: str, code: str, boot_id: str):
+        text = t(f"bp_phase_{code}", id=boot_id)
+        self.log_output(f"[{name}] Bootpicker: {text}")
+        self._bp_status = getattr(self, "_bp_status", {})
+        self._bp_status[hid] = f"{name}: {text}"
+        cur = self._bp_running.get(hid)
+        if cur:
+            self._bp_running[hid] = (cur[0], text)
+            r = self.host_rows.get(hid)
+            if r:
+                r.set_bp_state(cur[0], text)
+        self._update_state_lbl()
+
+    def on_bp_done(self, hid: str, name: str, res: dict):
+        getattr(self, "_busy_hosts", set()).discard(hid)
+        getattr(self, "_bp_status", {}).pop(hid, None)
+        self._bp_running.pop(hid, None)
+        self._update_state_lbl()
+        code, detail, target = res.get("code", ""), res.get("detail", ""), res.get("target", "")
+        text = t(f"bp_res_{code}", title=name, target=target, id=res.get("boot_id", ""))
+        self.log_output(f"[{name}] Bootpicker {'OK' if res.get('ok') else 'FAIL'} ({code}): {text}"
+                        + (f" – {detail[:200]}" if detail else ""))
+        r = self.host_rows.get(hid)
+        if r:
+            r.set_bp_state(None, None)
+            if not res.get("ok"):
+                r.set_failed(text)
+        if self.cfg["settings"].get("auto_status", True):
+            for delay in (3000, 15000):
+                QTimer.singleShot(delay, lambda h=hid: self.check_hosts(h))
+        if res.get("ok"):
+            notify(self, text, kind="ok")
+        else:
+            notify(self, text, detail[:200], kind="error")
 
     def _run_action(self, host: dict, action: str) -> tuple[int, str, str]:
         ip = host["ip"]

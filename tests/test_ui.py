@@ -1540,3 +1540,98 @@ class NarrowWindowTests(UiTestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+@unittest.skipUnless(HAVE_QT, "PyQt6 not installed")
+class BootpickerUiTests(UiTestCase):
+    """1.5: bootpicker is opt-in per host; with the switch off nothing changes."""
+    ENTRIES = [{"id": "0001", "label": "Windows Boot Manager", "name": "Start Windows", "sichtbar": True},
+               {"id": "0002", "label": "debian", "name": "Start debian", "sichtbar": False}]
+
+    def _enable(self, hid, **kw):
+        h = self.host(hid)
+        h.update({"bootpicker_enabled": True, "bootpicker_port": 8765, "bootpicker_key": "k-1",
+                  "bootpicker_entries": [dict(e) for e in self.ENTRIES]})
+        h.update(kw)
+        self.w.refresh_hosts()
+        pump()
+        return self.w.host_rows[hid]
+
+    def test_off_no_tiles_no_fields(self):
+        for hid, row in self.w.host_rows.items():
+            self.assertEqual(row.bp_buttons, [], hid)
+            self.assertFalse(any(k.startswith("bootpicker") for k in self.host(hid)), hid)
+        dlg = app.HostDialog(self.host("h0"), self.w)
+        self.assertFalse(dlg.bp_check.isChecked())
+        self.assertTrue(dlg.bp_box.isHidden())
+        data = dlg.get_data()
+        self.assertFalse(any(k.startswith("bootpicker") for k in data), "switch off adds no fields")
+        dlg.deleteLater()
+
+    def test_on_shows_visible_entries(self):
+        row = self._enable("h0")
+        self.assertEqual([b.text() for b, _ in row.bp_buttons], ["Start Windows"])
+        self.assertTrue(row.bp_buttons[0][0].isEnabled())
+        self.assertIn(row.bp_buttons[0][0], row.nav_buttons)
+        row = self._enable("h0", bootpicker_enabled=False)
+        self.assertEqual(row.bp_buttons, [])
+        row = self._enable("h0", bootpicker_key="")
+        self.assertEqual(row.bp_buttons, [])
+
+    def test_dialog_key_required_and_saved(self):
+        dlg = app.HostDialog(self.host("h1"), self.w)
+        dlg.bp_check.setChecked(True)
+        self.assertFalse(dlg.bp_box.isHidden())
+        self.assertEqual(dlg.bp_port_edit.text(), "8765")
+        dlg.accept()
+        self.assertTrue(dlg.bp_error.isVisibleTo(dlg), "empty key is refused")
+        self.assertNotEqual(dlg.result(), 1)
+        dlg.bp_key_edit.setText("s3cret")
+        data = dlg.get_data()
+        self.assertEqual((data["bootpicker_enabled"], data["bootpicker_port"], data["bootpicker_key"],
+                          data["bootpicker_entries"]), (True, 8765, "s3cret", []))
+        self.assertEqual(data["aktionen"], self.host("h1")["aktionen"], "tiles untouched")
+        dlg.deleteLater()
+
+    def test_dialog_switch_off_keeps_data_disabled(self):
+        self._enable("h0")
+        dlg = app.HostDialog(self.host("h0"), self.w)
+        self.assertTrue(dlg.bp_check.isChecked())
+        self.assertEqual(len(dlg._bp_rows), 2)
+        dlg._bp_rows[0][2].setText("Zocken")          # rename
+        dlg._bp_rows[1][1].setChecked(True)           # show debian again
+        data = dlg.get_data()
+        self.assertEqual([(e["name"], e["sichtbar"]) for e in data["bootpicker_entries"]],
+                         [("Zocken", True), ("Start debian", True)])
+        dlg.bp_check.setChecked(False)
+        data = dlg.get_data()
+        self.assertIs(data["bootpicker_enabled"], False)
+        dlg.deleteLater()
+
+    def test_click_runs_flow_with_lock_and_reports(self):
+        row = self._enable("h0")
+        seen = {}
+
+        def fake_flow(client, entry, **kw):
+            seen["entry"], seen["port"] = entry, client.port
+            seen["locked"] = self.w.action_locks["h0"].locked()
+            kw["progress"]("waiting")
+            return app.bootpicker.Result(ok=False, code="missed", detail="", boot_id="")
+        orig_flow, orig_q = app.bootpicker.run_boot_flow, app.QMessageBox.question
+        app.bootpicker.run_boot_flow = fake_flow
+        app.QMessageBox.question = staticmethod(lambda *a, **k: app.QMessageBox.StandardButton.Yes)
+        try:
+            row.bp_buttons[0][0].click()
+            for _ in range(100):
+                pump(2)
+                if "h0" not in self.w._bp_running and "entry" in seen:
+                    break
+        finally:
+            app.bootpicker.run_boot_flow, app.QMessageBox.question = orig_flow, orig_q
+        self.assertEqual(seen["entry"], {"id": "0001", "label": "Windows Boot Manager"})
+        self.assertEqual(seen["port"], 8765)
+        self.assertTrue(seen["locked"], "runs under the per-host action lock")
+        self.assertFalse(self.w.action_locks["h0"].locked())
+        row = self.w.host_rows["h0"]
+        self.assertIn(app.t("bp_res_missed", title="Gaming-PC"), row.error_lbl.text())
+        self.assertEqual(row.bp_buttons[0][0].text(), "Start Windows")

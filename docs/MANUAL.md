@@ -1,6 +1,6 @@
 # BuddyRemote manual
 
-This manual covers BuddyRemote **1.4.1** in detail. For a short overview, see the [README](../README.md).
+This manual covers BuddyRemote **1.5.0-beta1** (pre-release) in detail. For a short overview, see the [README](../README.md).
 
 **Contents**
 
@@ -146,6 +146,16 @@ Press **✎** (Ctrl+E), or press and hold a tile on a touch screen. ✎ turns in
 <p align="center">
   <img src="screenshots/edit-mode.png" alt="Edit mode: grips on toolbar buttons, cards and tiles, hint bar with undo and redo, edit toolbar" width="600">
 </p>
+
+### Bootpicker (optional, 1.5.0-beta1)
+
+For PCs that boot through the bootpicker stick. Off by default; with the switch off nothing on the card changes.
+
+1. ⚙ on the card → switch **Bootpicker** on, enter the **key** (the same value as `token=` in `EFI/bootpicker/bootpicker.conf` on the stick; required) and, if changed, the **port** (default 8765).
+2. Start the PC into the bootpicker window and press **Query boot entries**. BuddyRemote stores the id and name of every entry. Outside the window (PC off, or an OS already running) it only says so and keeps the stored list.
+3. Every entry becomes a tile ("Start Windows Boot Manager") in a row below the normal tiles. Rename it or untick it to hide it in the same dialog.
+
+A click on a boot tile: PC off → **Wake** (needs the MAC, like the Wake tile), OS running → **Restart** (asks first, like Restart), already in the bootpicker window → directly. Then BuddyRemote asks the bootpicker about every 1.5 s, picks the entry (same id, otherwise the same name) and starts it. If MoonDeck Buddy answers first, the window was missed and the default OS runs ("Bootpicker missed"); after about 3 minutes BuddyRemote gives up. A wrong key shows "rejects the key (401)".
 
 ## Settings
 

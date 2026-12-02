@@ -548,3 +548,22 @@ def online_state(result) -> str:
     if result.get("ping"):
         return "pc"
     return "offline"
+
+
+# --- bootpicker boot tiles (1.5, optional per host) ---------------------------------------
+# A second kind of tile, generated from the host's cached bootpicker entries
+# (``host["bootpicker_entries"]``, see bootpicker.py) instead of ``aktionen``. They are
+# drawn in their own row below the grid, so the grid / collision / edit-mode code above
+# and the existing tiles stay exactly as they are. Renaming and hiding happen in the
+# host's connection dialog ("name" / "sichtbar" per entry). With the switch off (the
+# default, and every config from before 1.5) there are none.
+BOOTPICKER_TYPE = "bootpicker_boot"
+
+
+def bootpicker_tiles(host: dict) -> list:
+    """[{"typ": "bootpicker_boot", "label", "boot_id", "boot_label"}] for the visible
+    boot entries of ``host``; [] while its bootpicker switch is off."""
+    import bootpicker  # no Qt; imported lazily so tiles.py stays standalone
+    return [{"typ": BOOTPICKER_TYPE, "label": e["name"] or e["label"],
+             "boot_id": e["id"], "boot_label": e["label"]}
+            for e in bootpicker.tiles_for(host)]
