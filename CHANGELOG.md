@@ -3,9 +3,23 @@
 All notable changes to BuddyRemote are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
-Versions are plain numbers (`1.0`, `1.2`, `1.3`, `1.3.1`, `1.4`, `1.4.1`); there was no 1.1 release.
+Versions are plain numbers (`1.0`, `1.2`, `1.3`, `1.3.1`, `1.4`, `1.4.1`); there was no 1.1 release. Pre-releases carry a suffix (`1.4-preview5`, `1.5.0-beta1`).
 
 ## [Unreleased]
+
+## [1.5.0-beta1] - 2026-12-02
+
+Pre-release. Contains everything from 1.4.1 plus the optional bootpicker integration.
+
+### Added
+
+- **bootpicker (optional, per host, off by default).** For PCs that boot through the [bootpicker](https://github.com/deciderino/bootpicker) stick: a new "Bootpicker" switch in the host's connection settings (⚙). Only when it is on: port (default 8765), key (required, the same value as `token=` on the stick) and "Query boot entries", which reads `GET /boots` while the PC sits in the bootpicker window and stores id and name of every entry in `config.json` (`bootpicker_enabled`, `bootpicker_port`, `bootpicker_key`, `bootpicker_entries`).
+- **Boot tiles.** One tile per stored entry ("Start Windows Boot Manager"), in a row below the normal tiles; the name can be changed and tiles can be hidden in the connection settings. A click: PC off → the existing Wake action, OS running → the existing Restart action; then BuddyRemote asks `GET /health` about every 1.5 s, matches the entry (same id, else the same name) with `GET /boots` and sends `POST /boot`. If MoonDeck Buddy answers first, it stops with "Bootpicker missed, default OS is running"; after about 3 minutes it stops with an error. Wrong key (401), other HTTP errors and network errors are reported, the window never blocks. Progress is shown on the tile, in the status bar and in the log; the key is never logged.
+- With the switch off (every existing host) nothing changes: no new fields, no tiles, no requests. Wake-on-LAN, shut down, restart, Steam, pairing and the MoonDeck CLI calls are unchanged; the bootpicker flow only calls the existing Wake / Restart actions.
+
+### Known limits
+
+- bootpicker currently resets its countdown on every `GET /health`, so its local fallback does not run while BuddyRemote polls (at most about 3 minutes). A later bootpicker version is planned to change that.
 
 ## [1.4.1] - 2026-12-02
 
@@ -273,7 +287,8 @@ Versions are plain numbers (`1.0`, `1.2`, `1.3`, `1.3.1`, `1.4`, `1.4.1`); there
 
 - First release: a Linux GUI for MoonDeck Buddy with wake, shut down, restart and suspend, pairing with automatic MAC detection, multiple hosts, a tray icon, an automatic MoonDeck CLI download with checksum verification, and optional logging.
 
-[Unreleased]: https://github.com/deciderino/BuddyRemote/compare/1.4.1...HEAD
+[Unreleased]: https://github.com/deciderino/BuddyRemote/compare/1.5.0-beta1...HEAD
+[1.5.0-beta1]: https://github.com/deciderino/BuddyRemote/compare/1.4.1...1.5.0-beta1
 [1.4.1]: https://github.com/deciderino/BuddyRemote/compare/1.4...1.4.1
 [1.4]: https://github.com/deciderino/BuddyRemote/compare/1.3.1...1.4
 [1.3.1]: https://github.com/deciderino/BuddyRemote/compare/1.3...1.3.1

@@ -97,7 +97,7 @@ I use a small Linux mini-PC as an HTPC in my living room and wanted a small GUI 
 
 ## Free & open source
 
-BuddyRemote **1.4.1** is a small personal open-source project, licensed under the **GNU General Public License v3.0** (see [`LICENSE`](LICENSE)). Suggestions, bug reports, contributions, and compatibility feedback are welcome. It has been **tested on Bazzite Linux**; reports from other distributions are welcome.
+BuddyRemote **1.5.0-beta1** (pre-release) is a small personal open-source project, licensed under the **GNU General Public License v3.0** (see [`LICENSE`](LICENSE)). Suggestions, bug reports, contributions, and compatibility feedback are welcome. It has been **tested on Bazzite Linux**; reports from other distributions are welcome.
 
 Since 1.4 there is also a **Windows version** (Windows 10/11 x64, a ZIP with a folder you unpack).
 
