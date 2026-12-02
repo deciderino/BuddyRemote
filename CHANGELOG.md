@@ -13,6 +13,10 @@ Versions are plain numbers (`1.0`, `1.2`, `1.3`, `1.3.1`, `1.4`, `1.4.1`); there
 
 - **Bundled MoonDeck CLI updated** to the MoonDeck nightly of 2026-11-25 (commit `820b7de`, was `de3f5e4` from 2026-11-12; SHA-256 Linux `8da30635…`, Windows `7fd9657a…`). It speaks the same Buddy API (9), and the commands BuddyRemote uses (`host pair`, `host wake`, `host list --json`, `host scan --dry --json`, `host shutdown/restart/suspend/hibernate`, `steam launch`, `steam close`) have the same options and output. The MoonDeck changes since `de3f5e4` are in the Decky plugin (optional WOL prompt when a host is offline, status polling after relogin), not in the CLI commands. Power and wake behaviour in BuddyRemote is unchanged.
 
+### Fixed
+
+- **CLI update check showed the wrong commit.** The check still compared SHA-256 digests correctly, but the toast said e.g. "nightly e0e48be" (the branch start in `target_commitish`) instead of the commit that was actually built. BuddyRemote now reads the SHA of the `nightly` tag itself (`refs/tags/nightly`) for the label and for "already announced this build".
+
 ## [1.4] - 2026-11-15
 
 ### Highlights

@@ -426,6 +426,66 @@ class CustomCliTests(unittest.TestCase):
         self.assertFalse(a.compare_cli_release("", rel)["ok"])
         self.assertFalse(a.compare_cli_release("ab" * 32, {"digest": ""})["ok"])
 
+    def test_parse_cli_release_prefers_tag_commit(self):
+        """target_commitish can look like a SHA but be the branch start; the tag SHA wins."""
+        a = load_app("br_rel_tag", self.src)
+        r = a.parse_cli_release(self.REL, "moondeck-cli-linux.bin",
+                                tag_commit="820b7de67c6d04fac1da37a62a9a92780578eb7d")
+        self.assertEqual((r["digest"], r["commit"]), ("ab" * 32, "820b7de"))
+        r = a.parse_cli_release(self.REL, "moondeck-cli-linux.bin", tag_commit="main")
+        self.assertEqual(r["commit"], "4b1e9d2", "invalid tag_commit falls back")
+
+    def test_fetch_cli_release_uses_tag_sha(self):
+        """fetch_cli_release reads refs/tags/nightly so the toast shows the built commit."""
+        import urllib.request
+        a = load_app("br_rel_fetch", self.src)
+        orig = urllib.request.urlopen
+
+        def fake(req, timeout=None, context=None):
+            url = getattr(req, "full_url", req)
+            if "git/ref/tags/nightly" in str(url):
+                body = {"object": {"type": "commit",
+                                   "sha": "820b7de67c6d04fac1da37a62a9a92780578eb7d"}}
+            else:
+                body = self.REL
+
+            class Resp:
+                def read(self_inner):
+                    return json.dumps(body).encode()
+                def __enter__(self_inner):
+                    return self_inner
+                def __exit__(self_inner, *exc):
+                    return False
+            return Resp()
+
+        urllib.request.urlopen = fake
+        self.addCleanup(lambda: setattr(urllib.request, "urlopen", orig))
+        r = a.fetch_cli_release(timeout=1)
+        self.assertEqual((r["digest"], r["commit"]), ("ab" * 32, "820b7de"))
+
+    def test_fetch_cli_release_falls_back_when_tag_missing(self):
+        import urllib.request
+        a = load_app("br_rel_fetch2", self.src)
+        orig = urllib.request.urlopen
+
+        def fake(req, timeout=None, context=None):
+            url = getattr(req, "full_url", req)
+            if "git/ref/tags/nightly" in str(url):
+                raise OSError("tag lookup failed")
+            class Resp:
+                def read(self_inner):
+                    return json.dumps(self.REL).encode()
+                def __enter__(self_inner):
+                    return self_inner
+                def __exit__(self_inner, *exc):
+                    return False
+            return Resp()
+
+        urllib.request.urlopen = fake
+        self.addCleanup(lambda: setattr(urllib.request, "urlopen", orig))
+        r = a.fetch_cli_release(timeout=1)
+        self.assertEqual((r["digest"], r["commit"]), ("ab" * 32, "4b1e9d2"))
+
     def test_bundled_digest_ignores_custom(self):
         cli = self.fake_cli(self.bundle / "bundled" / "moondeck-cli")
         a = self.packaged()

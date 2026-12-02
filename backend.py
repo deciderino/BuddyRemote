@@ -562,6 +562,7 @@ def discovery_state(found: dict, hosts: list) -> str:
 
 # --- MoonDeck CLI release (nightly) -------------------------------------------------
 CLI_RELEASE_API = "https://api.github.com/repos/MoonDeckTeam/moondeck/releases/tags/nightly"
+CLI_TAG_API = "https://api.github.com/repos/MoonDeckTeam/moondeck/git/ref/tags/nightly"
 CLI_RELEASE_PAGE = "https://github.com/MoonDeckTeam/moondeck/releases/tag/nightly"
 
 def cli_asset_name(platform: str = sys.platform) -> str:
@@ -575,34 +576,62 @@ def sha256_file(path) -> str:
             h.update(chunk)
     return h.hexdigest()
 
-def parse_cli_release(data: dict, asset: str | None = None) -> dict:
+def _github_json(url: str, timeout: float):
+    """GET a GitHub API URL and return the decoded JSON body; raises on any problem."""
+    req = urllib.request.Request(url, headers={
+        "User-Agent": f"BuddyRemote/{APP_VERSION} (+https://github.com/deciderino/BuddyRemote)",
+        "Accept": "application/vnd.github+json"})
+    with urllib.request.urlopen(req, timeout=timeout, context=cacerts.https_context()) as r:
+        return json.loads(r.read().decode("utf-8", errors="replace"))
+
+def _commit_short(value: str) -> str:
+    """First 7 hex digits of a SHA, or '' if this is not a commit (e.g. a branch name)."""
+    s = str(value or "").strip()
+    if not all(ch in "0123456789abcdef" for ch in s.lower()) or len(s) < 7:
+        return ""
+    return s[:7]
+
+def parse_cli_release(data: dict, asset: str | None = None, tag_commit: str = "") -> dict:
     """GitHub release JSON -> {'digest', 'commit', 'url', 'published'} (digest '' if
-    the asset has none)."""
+    the asset has none).
+
+    On a moving tag such as "nightly", target_commitish is often the branch start
+    (or a branch name), not the commit that was built. Prefer tag_commit (the SHA
+    of refs/tags/nightly) when it is given."""
     asset = asset or cli_asset_name()
     digest = ""
     for a in data.get("assets", []) or []:
         if a.get("name") == asset:
             digest = str(a.get("digest") or "").split(":")[-1].strip().lower()
             break
-    commit = str(data.get("target_commitish") or "")
-    if not all(ch in "0123456789abcdef" for ch in commit.lower()) or len(commit) < 7:
-        commit = ""             # a branch name, not a commit
+    commit = _commit_short(tag_commit) or _commit_short(data.get("target_commitish") or "")
     url = str(data.get("html_url") or "")
     if not url.startswith("https://github.com/"):
         url = CLI_RELEASE_PAGE
-    return {"digest": digest, "commit": commit[:7], "url": url,
+    return {"digest": digest, "commit": commit, "url": url,
             "published": str(data.get("published_at") or "")}
 
+def fetch_cli_tag_commit(timeout: float = 15) -> str:
+    """Short SHA of refs/tags/nightly (the built commit), or '' if it cannot be read.
+    Only lightweight tags (object type "commit") are used; an annotated tag would
+    point at a tag object, not the commit."""
+    try:
+        data = _github_json(CLI_TAG_API, timeout)
+    except Exception:
+        return ""
+    obj = data.get("object") if isinstance(data, dict) else None
+    if not isinstance(obj, dict) or obj.get("type") != "commit":
+        return ""
+    return _commit_short(str(obj.get("sha") or ""))
+
 def fetch_cli_release(timeout: float = 15) -> dict:
-    """parse_cli_release() of the MoonDeck nightly release; raises on any problem."""
-    req = urllib.request.Request(CLI_RELEASE_API, headers={
-        "User-Agent": f"BuddyRemote/{APP_VERSION} (+https://github.com/deciderino/BuddyRemote)",
-        "Accept": "application/vnd.github+json"})
-    with urllib.request.urlopen(req, timeout=timeout, context=cacerts.https_context()) as r:
-        data = json.loads(r.read().decode("utf-8", errors="replace"))
+    """parse_cli_release() of the MoonDeck nightly release; raises on any problem.
+    The displayed commit comes from the nightly tag itself when that lookup works;
+    otherwise target_commitish is used as a fallback. The digest is unchanged."""
+    data = _github_json(CLI_RELEASE_API, timeout)
     if not isinstance(data, dict):
         raise ValueError("unexpected release data")
-    return parse_cli_release(data)
+    return parse_cli_release(data, tag_commit=fetch_cli_tag_commit(timeout))
 
 def bundled_cli_digest() -> str:
     """SHA-256 of the bundled CLI (never the custom one): packaged from the version file
