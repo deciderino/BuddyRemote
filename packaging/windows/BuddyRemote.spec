@@ -18,6 +18,7 @@ a = Analysis(
     hiddenimports=["sdl2"],
     datas=[
         (os.path.join(ROOT, "lang"), "lang"),
+        (os.path.join(ROOT, "icons"), "icons"),   # 1.5.0-rc1: gear / eye line icons (svg)
         (os.path.join(ROOT, "packaging", "default-config.json"), "packaging"),
         (os.path.join(ROOT, "packaging", "linux", "buddyremote.png"), "packaging"),
         (os.path.join(STAGE, "bundled"), "bundled"),

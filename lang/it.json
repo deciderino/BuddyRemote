@@ -380,5 +380,11 @@
   "bp_res_no_match": "{title}: voce di avvio {target} non trovata. Interroga di nuovo le voci di avvio.",
   "bp_res_ambiguous": "{title}: la voce di avvio {target} è ambigua. Interroga di nuovo le voci di avvio.",
   "bp_res_boot_failed": "{title}: bootpicker ha rifiutato il comando di avvio.",
-  "bp_res_network": "{title}: connessione a bootpicker non riuscita."
+  "bp_res_network": "{title}: connessione a bootpicker non riuscita.",
+  "bp_repair": "Riassocia",
+  "bp_repair_tip": "Associa di nuovo questo host a MoonDeck Buddy (PIN). La voce dell'host resta la stessa.",
+  "bp_key_show": "Mostra chiave",
+  "bp_key_hide": "Nascondi chiave",
+  "tray_boot_section": "Avvia in",
+  "tip_os_pill": "Ultimo avvio tramite bootpicker: {name}"
 }

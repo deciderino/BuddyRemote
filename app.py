@@ -95,6 +95,7 @@ from PyQt6.QtWidgets import (
 import backend  # 1.3.1: custom CLI state, Buddy API mismatch, CLI update check
 import bootpicker  # 1.5: optional bootpicker per host (HTTP client + boot-tile flow, no Qt)
 import cacerts  # system CA store lookup for HTTPS to GitHub (no Qt, nothing bundled)
+import svgicons  # 1.5.0-rc1: bundled line icons (gear, eye)
 import tiles  # host tiles: data model, templates, grid/collision logic (no Qt)
 from backend import (
     check_buddy_api,
@@ -107,7 +108,14 @@ from backend import (
     run_cli,
 )
 from config import ensure_client_id, load_config, save_config, seed_config, setup_logging
-from dialogs import DownloadDialog, OptionsDialog, fit_dialog_to_screen, install_dialog_nav, notify
+from dialogs import (
+    DownloadDialog,
+    OptionsDialog,
+    install_dialog_nav,
+    make_dialog_scrollable,
+    notify,
+    refit_scrollable_dialog,
+)
 from gamepad import GamepadBridge, InputModeController
 from i18n import install_qt_translations, resolve_language, set_language, t
 from padedit import HintBar, PadEdit
@@ -255,6 +263,7 @@ class HostRow(QFrame):
     While an action runs, its tiles show "Wird geweckt …" etc. (pending) until the
     action returns, the status changes or PENDING_MS pass."""
     ICON = 48           # ⚙ is ICON x ICON px (touch target)
+    GEAR = 22           # the gear icon inside it (icons/gear.svg)
     SPACING = 6         # grid spacing between tiles
     PENDING_MS = 90000  # tile feedback ("Wird geweckt …") ends at the latest after this
 
@@ -321,8 +330,17 @@ class HostRow(QFrame):
                 eff = QGraphicsOpacityEffect(w)
                 eff.setOpacity(0.4)
                 w.setGraphicsEffect(eff)
+        # 1.5.0-rc1: the OS last started through bootpicker, while the PC is on (_render)
+        self.os_lbl = QLabel()
+        self.os_lbl.setObjectName("osPill")
+        self.os_lbl.hide()
+        if self.editing:
+            eff = QGraphicsOpacityEffect(self.os_lbl)
+            eff.setOpacity(0.4)
+            self.os_lbl.setGraphicsEffect(eff)
         top.addWidget(self.name_lbl, 0, Qt.AlignmentFlag.AlignVCenter)
         top.addWidget(self.ip_lbl, 0, Qt.AlignmentFlag.AlignVCenter)
+        top.addWidget(self.os_lbl, 0, Qt.AlignmentFlag.AlignVCenter)
         self.steam_lbl = ElidedLabel()
         self.steam_lbl.setObjectName("hostSteam")
         self.steam_lbl.setMinimumWidth(1)   # narrow windows: ends in "…" instead of widening the card
@@ -336,7 +354,10 @@ class HostRow(QFrame):
         top.addWidget(self.time_lbl, 1, Qt.AlignmentFlag.AlignVCenter)
         # the only card button: connection settings (cards are reordered by drag and
         # drop in edit mode, Ctrl+Up/Down)
-        b = self.conn_btn = QPushButton("⚙")
+        b = self.conn_btn = QPushButton()
+        b.setObjectName("connBtn")
+        b.setProperty("iconName", "gear")
+        b.setIconSize(QSize(self.GEAR, self.GEAR))   # icon set in _apply_row_theme (theme color)
         b.setProperty("touchRole", "icon")
         b.setProperty("mgmt", True)
         b.setFixedSize(self.ICON, self.ICON)
@@ -414,8 +435,10 @@ class HostRow(QFrame):
                     if lp:
                         lp.watch(w)
             root.addLayout(self.grid)
-            self._build_bootpicker(root, indent, lp)
-            if not self._tiles and not self.bp_buttons:
+            running = getattr(self.app, "_bp_running", {}).get(host.get("id"))
+            if running and self.bp_buttons:
+                self.set_bp_state(*running)
+            if not self._tiles:
                 self.empty_lbl = QLabel(t("tiles_all_hidden"))
                 self.empty_lbl.setObjectName("hostSub")
                 self.empty_lbl.setWordWrap(True)
@@ -427,8 +450,7 @@ class HostRow(QFrame):
             self.nav_buttons = [self.editor] + self.hidden_btns + [self.details_btn, self.conn_btn]
         else:
             self.nav_rows = ([[self.conn_btn], [self.details_btn]]
-                             + [[w for _, w in sorted(by_row[r], key=lambda x: x[0])] for r in sorted(by_row)]
-                             + ([[b for b, _ in self.bp_buttons]] if self.bp_buttons else []))
+                             + [[w for _, w in sorted(by_row[r], key=lambda x: x[0])] for r in sorted(by_row)])
             self.nav_buttons = ([b for row in self.nav_rows[2:] for b in row]
                                 + [self.details_btn, self.conn_btn])
         if lp:
@@ -445,38 +467,38 @@ class HostRow(QFrame):
         self._lock_rows()
 
     # --- bootpicker boot tiles (1.5) --------------------------------------------------
-    def _build_bootpicker(self, root, indent, lp):
-        """One button per cached boot entry ("Start Windows"), below the grid. Only
-        when the host has the bootpicker switch on (and a key); otherwise nothing at
-        all is added and the card is exactly as before. The buttons stay clickable when
-        the PC is off or runs an OS: the click flow (MainWindow.do_bootpicker) decides."""
-        bp = tiles.bootpicker_tiles(self.host)
-        if not bp:
-            return
-        box = QHBoxLayout()
-        box.setContentsMargins(indent, 2, 0, 0)
-        box.setSpacing(self.SPACING)
-        running = getattr(self.app, "_bp_running", {}).get(self.host.get("id"))
-        for tile in bp:
-            b = QPushButton(tile["label"])
-            b.setProperty("baseText", tile["label"])
-            b.setProperty("bootpicker", True)
-            b.setProperty("navKey", "bp_" + tile["boot_id"])
-            b.setProperty("touchRole", "action")
-            b.setProperty("tileSize", "mittel")
-            b.setToolTip(t("bp_tile_tip", label=tile["boot_label"], id=tile["boot_id"]))
-            b.setMinimumWidth(1)
-            b.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Fixed)
-            b.clicked.connect(lambda _, tl=tile: self.app.do_bootpicker(self.host, tl))
-            b.installEventFilter(self.app)
-            if lp:
-                lp.watch(b)
-            box.addWidget(b)
-            self.bp_buttons.append((b, tile))
-        box.addStretch(1)
-        root.addLayout(box)
-        if running:
-            self.set_bp_state(*running)
+    def _make_boot_tile(self, tile: dict):
+        """A boot tile ("Start Windows") in the grid (1.5.0-rc1; before that: an own row
+        below it). Only while the host's bootpicker switch is on, a key is set and the
+        entry exists; it stays clickable when the PC is off or runs an OS: the click
+        flow (MainWindow.do_bootpicker) decides."""
+        e = tiles.boot_entry(self.host, tile.get("boot_id", "")) if bootpicker.tiles_for(self.host) else None
+        if e is None:
+            return None
+        info = tiles.boot_tile_info(e)
+        b = QPushButton(info["label"])
+        b.setProperty("baseText", info["label"])
+        b.setProperty("bootpicker", True)
+        b.setProperty("navKey", "bp_" + info["boot_id"])
+        b.setProperty("touchRole", "action")
+        b.setProperty("tileSize", tile["groesse"])
+        b.setProperty("pending", False)
+        b.setToolTip(t("bp_tile_tip", label=info["boot_label"], id=info["boot_id"]))
+        b.setMinimumWidth(1)
+        b.setSizePolicy(QSizePolicy.Policy.Expanding,
+                        QSizePolicy.Policy.Expanding if tile["groesse"] == "gross" else QSizePolicy.Policy.Fixed)
+        b.clicked.connect(lambda _, tl=info: self.app.do_bootpicker(self.host, tl))
+        b.installEventFilter(self.app)
+        self.bp_buttons.append((b, info))
+        return b
+
+    def os_text(self) -> str:
+        """Name of the boot tile last started through bootpicker ("" if unknown)."""
+        bid = self.host.get("bootpicker_last_id")
+        if not isinstance(bid, str) or not bootpicker.tiles_for(self.host):
+            return ""
+        e = tiles.boot_entry(self.host, bid)
+        return (e["name"] or e["label"]) if e else ""
 
     def set_bp_state(self, boot_id, text):
         """bootpicker flow running: the clicked boot tile shows the phase (None: back to normal)."""
@@ -545,8 +567,8 @@ class HostRow(QFrame):
                 b = QPushButton("+ " + tile_text(x))
                 b.setProperty("hiddenTile", True)
                 b.setToolTip(t("tip_tile_show"))
-                b.setProperty("navKey", "show_" + x["typ"])
                 k = tiles.key(x)
+                b.setProperty("navKey", "show_" + k)
                 b.clicked.connect(lambda _, k=k: app.edit_show_tile(hid, k))
                 b.installEventFilter(app)
                 self.hidden_flow.addWidget(b)
@@ -570,6 +592,8 @@ class HostRow(QFrame):
             fm = QFontMetrics(fb if tile["groesse"] == "gross" else f)
             if tile["typ"] == "steam_start_stop":
                 w = max(fm.horizontalAdvance(t("steam_launch")), fm.horizontalAdvance(t("steam_close")))
+            elif tiles.is_boot(tile):
+                w = fm.horizontalAdvance(tile_text(tile))
             else:
                 w = fm.horizontalAdvance("● " + tile_label(tile["typ"]) if tiles.TYPES[tile["typ"]]["kind"] == "status"
                                          else t(tiles.TYPES[tile["typ"]]["action"]))
@@ -589,6 +613,8 @@ class HostRow(QFrame):
         the extension point in tiles.py) add it to tiles.TYPES and build it here."""
         typ, size = tile["typ"], tile["groesse"]
         info = tiles.TYPES[typ]
+        if tiles.is_boot(tile):
+            return self._make_boot_tile(tile)
         if info["kind"] == "status":
             w = QWidget()
             w.setObjectName("statusTile")
@@ -751,11 +777,15 @@ class HostRow(QFrame):
             QFrame#hostCard QPushButton#hintLink[navFocus="true"] {{ border: 2px solid {c['cur_b']}; }}
             QFrame#hostCard QLabel#hostError {{ font-size: 13px; color: {c['err']}; }}
             QFrame#hostCard QLabel#chip {{ font-size: 13px; color: {c['pill_t']}; background: {c['pill']}; border-radius: 10px; padding: 2px 10px; }}
-            QFrame#hostCard QPushButton[mgmt="true"] {{ font-size: 30px; padding: 0px 0px 3px 0px; min-width: 44px; max-width: 44px; min-height: 41px; max-height: 41px; }}
+            QFrame#hostCard QLabel#osPill {{ font-size: 12px; color: {c['os_t']}; background: {c['os']}; border: 1px solid {c['os_b']}; border-radius: 9px; padding: 0px 7px; }}
+            QFrame#hostCard QPushButton[mgmt="true"] {{ padding: 1px 0px 2px 0px; min-width: 44px; max-width: 44px; min-height: 41px; max-height: 41px; }}
             QFrame#hostCard QPushButton[tileSize="gross"] {{ font-size: 17px; font-weight: bold; }}
             QFrame#hostCard QPushButton[pending="true"] {{ border: 2px solid {c['cur_b']}; }}
             QFrame#hostCard QPushButton[hiddenTile="true"] {{ font-size: 13px; min-height: 22px; padding: 4px 10px; border-style: dashed; }}
         """)
+        self.conn_btn.setIcon(svgicons.icon("gear", c["icon"], self.GEAR, disabled=c["sub"]))
+        if self.conn_btn.icon().isNull():
+            self.conn_btn.setText("⚙")          # no svg plugin / icon file: the old glyph
         if self.editor is not None:
             self.editor.light = self._light()
         self._render()
@@ -871,6 +901,11 @@ class HostRow(QFrame):
         self.name_lbl.setToolTip(details)
         self.chip_online.setToolTip(self.details_text())
         self.ip_lbl.setVisible(self._show_ip())
+        # OS pill (1.5.0-rc1): only while the PC is on and the started entry is known
+        os_name = self.os_text() if (r and pc_on) else ""
+        self.os_lbl.setText(os_name)
+        self.os_lbl.setToolTip(t("tip_os_pill", name=os_name) if os_name else "")
+        self.os_lbl.setVisible(bool(os_name))
         # "▶ Steam läuft" only while Steam runs (and the global switch is on)
         if steam and steam.get("running") and self._show_steam():
             self.steam_lbl.setText(t("steam_bpm_hdr") if steam.get("bpm") else t("steam_running_hdr"))
@@ -1347,7 +1382,10 @@ def tile_label(typ: str) -> str:
 
 
 def tile_text(a) -> str:
-    """Label of one tile in the preview / menus; duplicates are numbered (Wecken 2)."""
+    """Label of one tile in the preview / menus; duplicates are numbered (Wecken 2),
+    a boot tile shows its (renameable) name."""
+    if tiles.is_boot(a):
+        return str(a.get("name") or a.get("boot_id") or "")
     return tile_label(a["typ"]) + (f' {a["dup"] + 1}' if tiles.is_dup(a) else "")
 
 
@@ -1772,7 +1810,7 @@ class TilePreview(QWidget):
         self._rows_fixed = None
         self.releaseKeyboard()
         self._fix_height()
-        self._show(d["start"], start_from={d["key"]: from_rect})
+        self._show(d.get("orig", d["start"]), start_from={d["key"]: from_rect})
         self.setCursor(Qt.CursorShape.ArrowCursor)
         self.update()
         self.drag_changed.emit(False)
@@ -1796,6 +1834,26 @@ class TilePreview(QWidget):
             self._show(d["new"])        # others reflow (or go back while invalid)
         self.update()
 
+    def step_drag(self, col: int, row: int) -> bool:
+        """Controller / keyboard grab (PadEdit): the grabbed tile goes one step to the
+        cell (col, row). A mouse drag always reflows from the layout at drag start (the
+        pointer can jump anywhere). Stepping cell by cell like that made every tile that
+        was passed jump to the grabbed tile's ORIGINAL place and pop back on the next
+        step, and a move over several cells swapped the far tile to the origin
+        (1.5.0-rc1 fix). So each valid step starts from the layout of the previous one:
+        the tile that is passed slides into the cell just left, like a neighbour swap.
+        The layout at grab time stays in d["orig"] (cancel, drop compare, slots).
+        Returns whether the step is a valid drop place."""
+        d = self._drag
+        if not d:
+            return False
+        d.setdefault("orig", d["start"])
+        if d["valid"] and d["new"] is not d["start"]:
+            d["start"] = copy.deepcopy(d["new"])        # rebase on the last valid step
+        d["pt"] = self.cell_rect(col, row).topLeft() + d["offset"]
+        self._update_drag()
+        return bool(d["valid"])
+
     def drop_slots(self) -> list:
         """While dragging: the places the tile could go without pushing anything aside
         (the original place first, then free ones in reading order, never overlapping
@@ -1803,7 +1861,7 @@ class TilePreview(QWidget):
         d = self._drag
         if not d:
             return []
-        a = d["start"][d["idx"]]
+        a = d.get("orig", d["start"])[d["idx"]]
         size = a["groesse"]
         h = tiles.SIZES[size][1]
         used = tiles.occupied([x for x in d["new"] if tiles.key(x) != d["key"]])
@@ -1831,14 +1889,18 @@ class TilePreview(QWidget):
         self._drag = None
         self._rows_fixed = None
         self.releaseKeyboard()
-        if d["valid"] and d["result"] in ("ok", "reflow") and d["new"] != d["start"]:
+        orig = d.get("orig", d["start"])               # step_drag rebases "start"
+        if d["valid"] and d["result"] in ("ok", "reflow") and d["new"] != orig:
+            moved = any(tiles.key(a) != d["key"] and b.get("pos") != a.get("pos")
+                        for a, b in zip(orig, d["new"], strict=True) if tiles.is_active(a))
+            res = "reflow" if moved else "ok"
             self.tiles = d["new"]
             self._fix_height()
             self._show(d["new"], start_from={d["key"]: from_rect})     # glide into the target cells
-            self.dropped.emit(copy.deepcopy(d["new"]), d["key"], d["result"])
+            self.dropped.emit(copy.deepcopy(d["new"]), d["key"], res)
         else:
             self._fix_height()
-            self._show(d["start"], start_from={d["key"]: from_rect})   # same place / spring back
+            self._show(orig, start_from={d["key"]: from_rect})         # same place / spring back
             if not d["valid"]:
                 self.rejected.emit(d["key"])
         self.update()
@@ -1935,6 +1997,8 @@ class TilePreview(QWidget):
         def label(a):
             if tiles.TYPES[a["typ"]]["kind"] == "status":
                 return "● " + tile_text(a)
+            if tiles.is_boot(a):
+                return tile_text(a)
             act = tiles.TYPES[a["typ"]]["action"]
             txt = t("steam_launch") if act == "steam" else t(act)
             return txt + (f' {a["dup"] + 1}' if tiles.is_dup(a) else "")
@@ -2216,7 +2280,9 @@ class HostDialog(QDialog):
         """)
         self._sync()
         install_dialog_nav(self)
-        fit_dialog_to_screen(self)
+        # 1.5.0-rc1: always one scroll area, the buttons scroll with the contents (like
+        # the global settings); refit when the bootpicker section is switched on/off
+        make_dialog_scrollable(self)
 
     # --- bootpicker (1.5, optional, off by default) -----------------------------------
     def _build_bootpicker(self, left, light):
@@ -2243,6 +2309,13 @@ class HostDialog(QDialog):
         self.bp_key_edit = QLineEdit(str(h.get("bootpicker_key") or ""))
         self.bp_key_edit.setEchoMode(QLineEdit.EchoMode.Password)
         self.bp_key_edit.setPlaceholderText(t("bp_key_placeholder"))
+        # eye in the field: show / hide the key (1.5.0-rc1)
+        self._eye_col = ui_colors(light)["sub"]
+        self.bp_key_eye = self.bp_key_edit.addAction(QIcon(), QLineEdit.ActionPosition.TrailingPosition)
+        self.bp_key_eye.setObjectName("bpKeyEye")
+        self.bp_key_eye.triggered.connect(lambda: self._bp_show_key(
+            self.bp_key_edit.echoMode() == QLineEdit.EchoMode.Password))
+        self._bp_show_key(False)
         form.addRow(t("bp_port"), self.bp_port_edit)
         form.addRow(t("bp_key"), self.bp_key_edit)
         bl.addLayout(form)
@@ -2254,7 +2327,20 @@ class HostDialog(QDialog):
         self.bp_query_btn = QPushButton(t("bp_query"))
         self.bp_query_btn.setToolTip(t("bp_query_tip"))
         self.bp_query_btn.clicked.connect(self.start_bp_query)
-        bl.addWidget(self.bp_query_btn)
+        brow = QHBoxLayout()
+        brow.setSpacing(8)
+        brow.addWidget(self.bp_query_btn)
+        # "Neu koppeln" (1.5.0-rc1, editing only): pair this host again with MoonDeck
+        # Buddy (same host entry, same global client id; e.g. after a reinstall of the OS
+        # the tile starts). Only with the bootpicker switch on, where it is needed most.
+        self.bp_pair_btn = None
+        if self.host is not None:
+            self.bp_pair_btn = QPushButton(t("bp_repair"))
+            self.bp_pair_btn.setToolTip(t("bp_repair_tip"))
+            self.bp_pair_btn.clicked.connect(self.start_repair)
+            brow.addWidget(self.bp_pair_btn)
+        brow.addStretch(1)
+        bl.addLayout(brow)
         self.bp_state = QLabel()
         self.bp_state.setObjectName("dlgHint")
         self.bp_state.setWordWrap(True)
@@ -2277,7 +2363,35 @@ class HostDialog(QDialog):
     def _bp_toggled(self, on):
         self.bp_box.setVisible(on)
         self.bp_error.setVisible(False)
-        self.adjustSize()
+        refit_scrollable_dialog(self)
+
+    def _bp_show_key(self, show: bool):
+        """Eye in the key field: plain text while on, dots while off."""
+        self.bp_key_edit.setEchoMode(QLineEdit.EchoMode.Normal if show else QLineEdit.EchoMode.Password)
+        self.bp_key_eye.setIcon(svgicons.icon("eye-off" if show else "eye", self._eye_col, 18))
+        self.bp_key_eye.setText(t("bp_key_hide") if show else t("bp_key_show"))
+        self.bp_key_eye.setToolTip(t("bp_key_hide") if show else t("bp_key_show"))
+
+    def start_repair(self):
+        """"Neu koppeln": the normal pairing flow (PIN dialog) for this host entry, with
+        the IP / Buddy port / name / MAC currently in the fields. Nothing else changes;
+        no second host entry is created."""
+        ip = self.ip_edit.text().strip()
+        if not ip:
+            self._bp_fail(t("bp_need_ip"), self.ip_edit)
+            return
+        if self._port() is None:
+            self.port_error.setVisible(True)
+            self.port_edit.setFocus()
+            return
+        par = self.parent()
+        if par is None or not hasattr(par, "start_pairing"):
+            return
+        h = dict(self.host or {})
+        h.update({"ip": ip, "buddy_port": self._port() or 59999,
+                  "name": self.name_edit.text().strip() or ip,
+                  "mac": self.mac_edit.text().strip() or h.get("mac")})
+        par.start_pairing(h)
 
     def _bp_fill_list(self):
         self._bp_store_names()
@@ -2618,6 +2732,11 @@ class HostDialog(QDialog):
             p = self._picked
             if p and p.get("gs_id") and p.get("ip") == ip:
                 data["gs_id"] = p["gs_id"]
+        if isinstance(data.get("aktionen"), list):
+            data["aktionen"] = tiles.copy_tiles(data["aktionen"])
+            if "bootpicker_entries" in data:
+                data["bootpicker_entries"] = [dict(e) for e in data["bootpicker_entries"] if isinstance(e, dict)]
+            tiles.sync_boot_tiles(data)        # boot tiles in the grid follow the entries
         return data
 
 # ---------------------------------------------------------------------------
@@ -3396,13 +3515,8 @@ class MainWindow(QMainWindow):
         self.tray = QSystemTrayIcon(self)
         self._update_tray_icon(False)
         self.tray.setToolTip("BuddyRemote")
-        menu = QMenu()
-        menu.addAction(t("tray_show"), self.show_normal)
-        menu.addSeparator()
-        self.host_menu = menu.addMenu(t("tray_hosts"))
-        menu.addSeparator()
-        menu.addAction(t("tray_quit"), self.quit_app)
-        self.tray.setContextMenu(menu)
+        self.tray_menu = QMenu()            # contents: _update_tray_menu
+        self.tray.setContextMenu(self.tray_menu)
         self.tray.activated.connect(self.tray_activated)
         self.tray.show()
         self._update_tray_menu()
@@ -3552,20 +3666,51 @@ class MainWindow(QMainWindow):
                 if item and item.widget() and isinstance(item.widget(), HostRow):
                     item.widget()._apply_row_theme()
 
+    TRAY_ACTIONS = ("wake", "shutdown", "restart", "suspend", "hibernate")
+
     def _update_tray_menu(self):
-        """Rebuild the host submenu in the tray."""
-        if not hasattr(self, "host_menu"):
+        """Rebuild the tray menu (1.5.0-rc1: flatter). Several hosts: one submenu per host
+        right in the root (no "Hosts" level). One host: everything in the root under the
+        host name. Under the actions a "Starten in" section (header only, no submenu) with
+        the host's visible boot tiles in grid order; a click is the same as on the tile
+        (do_bootpicker, same confirmation)."""
+        menu = getattr(self, "tray_menu", None)
+        if menu is None:
             return
-        self.host_menu.clear()
+        menu.clear()
+        menu.addAction(t("tray_show"), self.show_normal)
+        menu.addSeparator()
         hosts = self.cfg.get("hosts", [])
         if not hosts:
-            self.host_menu.addAction(t("tray_no_hosts")).setEnabled(False)
-            return
-        for h in hosts:
-            name = h.get("name", h.get("ip", "?"))
-            sub = self.host_menu.addMenu(name)
-            for act in ("wake", "shutdown", "restart", "suspend", "hibernate"):
-                sub.addAction(t(act), lambda _, host=h, a=act: self.do_action(host, a))
+            menu.addAction(t("tray_no_hosts")).setEnabled(False)
+        elif len(hosts) == 1:
+            h = hosts[0]
+            self._tray_header(menu, h.get("name", h.get("ip", "?")))
+            self._tray_host_items(menu, h)
+        else:
+            for h in hosts:
+                self._tray_host_items(menu.addMenu(h.get("name", h.get("ip", "?"))), h)
+        menu.addSeparator()
+        menu.addAction(t("tray_quit"), self.quit_app)
+
+    @staticmethod
+    def _tray_header(menu, text):
+        """A section title (a disabled entry: tray menus exported over D-Bus drop the
+        text of QMenu.addSection)."""
+        a = menu.addAction(text)
+        a.setEnabled(False)
+        a.setProperty("trayHeader", True)
+        return a
+
+    def _tray_host_items(self, menu, h):
+        for act in self.TRAY_ACTIONS:
+            menu.addAction(t(act), lambda _=False, host=h, a=act: self.do_action(host, a))
+        boots = tiles.bootpicker_tiles(h)
+        if boots:
+            menu.addSeparator()
+            self._tray_header(menu, t("tray_boot_section"))
+            for tl in boots:
+                menu.addAction(tl["label"], lambda _=False, host=h, x=tl: self.do_bootpicker(host, x))
 
     def refresh_hosts(self):
         # running actions keep their feedback ("Wird geweckt …", busy, error) over the rebuild
@@ -3581,6 +3726,10 @@ class MainWindow(QMainWindow):
 
         self.card_drag.finish_anim()
         hosts = self.cfg.get("hosts", [])
+        # boot tiles follow the bootpicker entries (idempotent; normally already done
+        # when the config was loaded / the connection dialog was saved)
+        if any([tiles.sync_boot_tiles(h) for h in hosts if isinstance(h, dict)]):
+            save_config(self.cfg)
         if not hosts:
             # empty start: one large "＋ Ersten Host hinzufügen" tile in the middle
             self.host_layout.setAlignment(Qt.AlignmentFlag(0))
@@ -3678,8 +3827,9 @@ class MainWindow(QMainWindow):
                 self.check_hosts(data.get("id", host["id"]))
 
     def _count_usage(self, hid: str, action: str):
-        """How often each tile action ran, per host (host["nutzung"], for "Auto-arrange")."""
-        typ = tiles.action_type(action)
+        """How often each tile action ran, per host (host["nutzung"], for "Auto-arrange").
+        A boot tile counts under its key ("bp:0001")."""
+        typ = action if action.startswith("bp:") else tiles.action_type(action)
         if typ is None:
             return
         for h in self.cfg.get("hosts", []):
@@ -4078,7 +4228,8 @@ class MainWindow(QMainWindow):
                 self.edit_info.show()
         self.edit_size_btn.setEnabled(on or tb_sel)
         # the duplicate limit is reported with a toast when tried (no tooltip)
-        self.edit_dup_btn.setEnabled(on and tiles.TYPES.get(a["typ"], {}).get("kind") == "action")
+        self.edit_dup_btn.setEnabled(on and tiles.TYPES.get(a["typ"], {}).get("kind") == "action"
+                                     and not tiles.is_boot(a))
         self.edit_rm_btn.setEnabled(on)          # toolbar items: never (App-Steuerung)
         self.edit_rm_btn.setText(t("tile_remove") if a is not None and tiles.is_dup(a) else t("tile_hide"))
         n = sum(1 for x in ts if tiles.is_known(x) and not tiles.is_active(x))     # this card
@@ -4107,6 +4258,7 @@ class MainWindow(QMainWindow):
             del self._edit_undo[:-self.EDIT_UNDO_LIMIT]
             self._edit_redo.clear()
             host["aktionen"] = tiles.copy_tiles(new)
+            tiles.sync_boot_tiles(host, from_tiles=True)   # boot tiles: shown flag/place into the entry
             save_config(self.cfg)
         prev = self._edit_sel[0] if self._edit_sel else None
         self._edit_hid = hid
@@ -4146,6 +4298,7 @@ class MainWindow(QMainWindow):
                     r.editor.cancel_drag()
             dst.append((hid, tiles.copy_tiles(host.get("aktionen") or []), self._edit_sel, msg))
             host["aktionen"] = tl
+            tiles.sync_boot_tiles(host, from_tiles=True)
             save_config(self.cfg)
             self._edit_hid = hid
             self._edit_sel = sel if sel and sel[0] == hid and tiles.find(tl, sel[1]) is not None else None
@@ -4339,7 +4492,8 @@ class MainWindow(QMainWindow):
             menu.addSeparator()
         self._add_size_actions(menu.addMenu(t("tile_size_menu")), a)
         dup = menu.addAction(t("tile_duplicate"))
-        dup.setEnabled(tiles.is_active(a) and tiles.TYPES.get(a["typ"], {}).get("kind") == "action")
+        dup.setEnabled(tiles.is_active(a) and tiles.TYPES.get(a["typ"], {}).get("kind") == "action"
+                       and not tiles.is_boot(a))          # boot tiles are never duplicated
         dup.triggered.connect(lambda: self.edit_duplicate(hid))
         menu.addSeparator()
         rm = menu.addAction(t("tile_remove") if tiles.is_dup(a) else t("tile_hide"))
@@ -4858,6 +5012,7 @@ class MainWindow(QMainWindow):
             return
         h = dict(host)
         entry = {"id": tile["boot_id"], "label": tile["boot_label"]}
+        self._count_usage(hid, "bp:" + tile["boot_id"])
         self._bp_running[hid] = (tile["boot_id"], t("bp_phase_start"))
         self._busy_hosts = getattr(self, "_busy_hosts", set()) | {hid}
         self.log_output(f"[{name}] Bootpicker: {tile['label']} ({tile['boot_id']})")
@@ -4887,6 +5042,7 @@ class MainWindow(QMainWindow):
             finally:
                 self.action_locks[hid].release()
             res["target"] = tile["label"]
+            res["tile_id"] = tile["boot_id"]      # the clicked tile (live id may differ)
             self.signals.bp_done.emit(hid, name, res)
 
         threading.Thread(target=worker, daemon=True).start()
@@ -4913,11 +5069,19 @@ class MainWindow(QMainWindow):
         text = t(f"bp_res_{code}", title=name, target=target, id=res.get("boot_id", ""))
         self.log_output(f"[{name}] Bootpicker {'OK' if res.get('ok') else 'FAIL'} ({code}): {text}"
                         + (f" – {detail[:200]}" if detail else ""))
+        last = res.get("tile_id") or res.get("boot_id")
+        if res.get("ok") and last:
+            # OS pill (1.5.0-rc1): remember what was started (shown while the PC is on)
+            h = self._host(hid)
+            if h is not None:
+                h["bootpicker_last_id"] = str(last).upper()
+                save_config(self.cfg)
         r = self.host_rows.get(hid)
         if r:
             r.set_bp_state(None, None)
             if not res.get("ok"):
                 r.set_failed(text)
+            r._render()
         if self.cfg["settings"].get("auto_status", True):
             for delay in (3000, 15000):
                 QTimer.singleShot(delay, lambda h=hid: self.check_hosts(h))
@@ -5031,7 +5195,9 @@ class MainWindow(QMainWindow):
         tmp.write_text(json.dumps(cli_cfg))
 
         try:
-            dlg = QMessageBox(self)
+            # "Neu koppeln" runs from the open connection dialog: the PIN box sits on top of it
+            modal = QApplication.activeModalWidget()
+            dlg = QMessageBox(modal if isinstance(modal, HostDialog) else self)
             dlg.setWindowTitle(t("pairing_title"))
             dlg.setText(t("pairing_pin", pin=pin) + "\n\n" + t("pairing_waiting"))
             dlg.setStandardButtons(QMessageBox.StandardButton.Cancel)

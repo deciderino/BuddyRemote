@@ -244,7 +244,9 @@ class PadEdit(QObject):
         self.level = 1                      # 1 = cards, 2 = tiles of self.hid
         self.hid = None
         self.key = None                     # focused tile (level 2)
-        self.grab = None                    # {"kind": "tile"|"card", ...} while X holds something
+        # {"kind": "tile"|"card", ...} while something is grabbed. Grabbing is a press
+        # toggle, never a hold: X grabs, X or A drops, B cancels (see handle()).
+        self.grab = None
         self.ring = PadRing(win.scroll.viewport(), self)
         win.scroll.verticalScrollBar().valueChanged.connect(self.update_ring)
         win.host_widget.installEventFilter(self)
@@ -539,9 +541,7 @@ class PadEdit(QObject):
             row = max(0, min(ed.rows() - h_, g["pos"][1] + dr))
             if [col, row] != g["pos"]:
                 g["pos"] = [col, row]
-                d = ed._drag
-                d["pt"] = ed.cell_rect(col, row).topLeft() + d["offset"]
-                ed._update_drag()
+                ed.step_drag(col, row)          # each step from the last one (no jumping back)
                 rc = ed.cell_rect(col, row, w_, h_)
                 c = ed.mapTo(self.win.host_widget, rc.center().toPoint())
                 self.win.scroll.ensureVisible(c.x(), c.y(), 0, int(rc.height() / 2) + 12)

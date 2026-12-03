@@ -164,7 +164,7 @@ def ui_colors(light: bool) -> dict:
                     er_bg="#ffebee", er_b="#e53935", er_t="#b71c1c",
                     in_bg="#fff8e1", in_b="#ffb300", in_t="#5d4037", dim="#666666",
                     warn="#f57c00", warn_t="#c43e00", steam_t="#2e7d32", link="#1565c0", edit="#e65100",
-                    edit_bg="#fff3e0")
+                    edit_bg="#fff3e0", icon="#333333", os="#e3f0fb", os_b="#9cc3e6", os_t="#0d47a1")
     return dict(card="#262626", card_b="#303030", cur="#24313a", cur_b="#4fc3f7", name="#ffffff",
                 pill="#333333", pill_t="#bbbbbb", sub="#9a9a9a", err="#ef9a9a",
                 online="#43a047", offline="#757575", busy="#ffb300", error="#e53935", unknown="#4a4a4a",
@@ -173,7 +173,7 @@ def ui_colors(light: bool) -> dict:
                 er_bg="#3b2a2a", er_b="#e53935", er_t="#e6e6e6",
                 in_bg="#3a3424", in_b="#ffb300", in_t="#e6e6e6", dim="#a8a8a8",
                 warn="#fb8c00", warn_t="#ffb74d", steam_t="#81c784", link="#4fc3f7", edit="#ffb74d",
-                edit_bg="#2b2620")
+                edit_bg="#2b2620", icon="#e8e8e8", os="#1d3b4f", os_b="#2a5570", os_t="#dbefff")
 
 
 def accent_color(light: bool) -> QColor:

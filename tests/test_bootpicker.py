@@ -236,11 +236,63 @@ class TileVisibilityTests(unittest.TestCase):
         self.assertEqual(got, [{"typ": "bootpicker_boot", "label": "Start Windows", "boot_id": "0001",
                                 "boot_label": "Windows Boot Manager"}])
 
-    def test_not_in_grid_types(self):
-        """The boot tiles never enter the grid model: templates, normalize and the
-        edit operations see exactly the types they saw before."""
-        self.assertNotIn(tiles.BOOTPICKER_TYPE, tiles.TYPES)
+    def test_grid_tiles_follow_entries(self):
+        """1.5.0-rc1: boot tiles are grid tiles in ``aktionen`` (key "bp:<id>"), created by
+        migrate_host / sync_boot_tiles for every entry, shown flag from the entry."""
+        self.assertIn(tiles.BOOTPICKER_TYPE, tiles.TYPES)
         h = bp_host(aktionen=tiles.template(), layout_rev=tiles.LAYOUT_REV)
+        self.assertTrue(tiles.migrate_host(h))
+        boot = [a for a in h["aktionen"] if tiles.is_boot(a)]
+        self.assertEqual([(tiles.key(a), a["sichtbar"], a["groesse"], a["name"]) for a in boot],
+                         [("bp:0001", True, "mittel", "Start Windows"), ("bp:0002", False, "mittel", "debian")])
+        self.assertFalse(tiles.migrate_host(h), "stable once synced")
+        vis = [a for a in h["aktionen"] if tiles.is_active(a)]
+        used = [tiles.cells(a["pos"], a["groesse"]) for a in vis]
+        self.assertEqual(sum(len(c) for c in used), len(set().union(*used)), "no overlap")
+        self.assertEqual(tiles.matching_template(h["aktionen"]), tiles.DEFAULT_TEMPLATE,
+                         "boot tiles do not turn the layout into 'custom'")
+
+    def test_switch_off_parks_place_and_restores(self):
+        h = bp_host(aktionen=tiles.template(), layout_rev=tiles.LAYOUT_REV)
+        tiles.migrate_host(h)
+        i = tiles.find(h["aktionen"], "bp:0001")
+        h["aktionen"][i]["pos"], h["aktionen"][i]["groesse"] = [0, 3], "breit"
+        tiles.sync_boot_tiles(h, from_tiles=True)
+        h["bootpicker_enabled"] = False
+        self.assertTrue(tiles.sync_boot_tiles(h))
+        self.assertFalse(any(tiles.is_boot(a) for a in h["aktionen"]), "off: out of the grid")
+        self.assertEqual((h["bootpicker_entries"][0]["pos"], h["bootpicker_entries"][0]["groesse"]), ([0, 3], "breit"))
+        self.assertEqual(tiles.bootpicker_tiles(h), [])
+        h["bootpicker_enabled"] = True
+        self.assertTrue(tiles.sync_boot_tiles(h))
+        a = h["aktionen"][tiles.find(h["aktionen"], "bp:0001")]
+        self.assertEqual((a["pos"], a["groesse"]), ([0, 3], "breit"), "back where it was")
+
+    def test_unknown_entry_tile_removed_and_hide_mirrors(self):
+        h = bp_host(aktionen=tiles.template(), layout_rev=tiles.LAYOUT_REV)
+        tiles.migrate_host(h)
+        h["bootpicker_entries"] = h["bootpicker_entries"][:1]           # 0002 gone (dialog)
+        self.assertTrue(tiles.sync_boot_tiles(h))
+        self.assertIsNone(tiles.find(h["aktionen"], "bp:0002"))
+        i = tiles.find(h["aktionen"], "bp:0001")
+        new, res = tiles.remove(h["aktionen"], i)                      # hide in edit mode
+        self.assertEqual(res, "hidden")
+        h["aktionen"] = new
+        self.assertTrue(tiles.sync_boot_tiles(h, from_tiles=True))
+        self.assertIs(h["bootpicker_entries"][0]["sichtbar"], False, "hidden flag goes into the entry")
+        self.assertEqual(tiles.bootpicker_tiles(h), [])
+
+    def test_tray_order_is_grid_order(self):
+        h = bp_host(aktionen=tiles.template(), layout_rev=tiles.LAYOUT_REV)
+        h["bootpicker_entries"][1]["sichtbar"] = True
+        tiles.migrate_host(h)
+        ts = h["aktionen"]
+        a, b = ts[tiles.find(ts, "bp:0001")], ts[tiles.find(ts, "bp:0002")]
+        a["pos"], b["pos"] = b["pos"], a["pos"]                        # debian first now
+        self.assertEqual([x["boot_id"] for x in tiles.bootpicker_tiles(h)], ["0002", "0001"])
+
+    def test_no_bootpicker_fields_untouched(self):
+        h = {"id": "x", "ip": "1.2.3.4", "aktionen": tiles.template(), "layout_rev": tiles.LAYOUT_REV}
         before = json.dumps(h, sort_keys=True)
         self.assertFalse(tiles.migrate_host(h))
         self.assertEqual(json.dumps(h, sort_keys=True), before)

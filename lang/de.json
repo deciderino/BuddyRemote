@@ -380,5 +380,11 @@
   "bp_res_no_match": "{title}: Booteintrag {target} nicht gefunden. Bitte Booteinträge neu abfragen.",
   "bp_res_ambiguous": "{title}: Booteintrag {target} ist nicht eindeutig. Bitte Booteinträge neu abfragen.",
   "bp_res_boot_failed": "{title}: bootpicker hat den Bootbefehl abgelehnt.",
-  "bp_res_network": "{title}: Verbindung zum bootpicker fehlgeschlagen."
+  "bp_res_network": "{title}: Verbindung zum bootpicker fehlgeschlagen.",
+  "bp_repair": "Neu koppeln",
+  "bp_repair_tip": "Diesen Host erneut mit MoonDeck Buddy koppeln (PIN). Der Host-Eintrag bleibt derselbe.",
+  "bp_key_show": "Schlüssel anzeigen",
+  "bp_key_hide": "Schlüssel verbergen",
+  "tray_boot_section": "Starten in",
+  "tip_os_pill": "Zuletzt über Bootpicker gestartet: {name}"
 }

@@ -380,5 +380,11 @@
   "bp_res_no_match": "{title} : entrée de démarrage {target} introuvable. Interroge à nouveau les entrées de démarrage.",
   "bp_res_ambiguous": "{title} : l'entrée de démarrage {target} est ambiguë. Interroge à nouveau les entrées de démarrage.",
   "bp_res_boot_failed": "{title} : bootpicker a refusé la commande de démarrage.",
-  "bp_res_network": "{title} : échec de la connexion à bootpicker."
+  "bp_res_network": "{title} : échec de la connexion à bootpicker.",
+  "bp_repair": "Réassocier",
+  "bp_repair_tip": "Associer à nouveau cet hôte à MoonDeck Buddy (PIN). L'entrée de l'hôte reste la même.",
+  "bp_key_show": "Afficher la clé",
+  "bp_key_hide": "Masquer la clé",
+  "tray_boot_section": "Démarrer sur",
+  "tip_os_pill": "Dernier démarrage via bootpicker : {name}"
 }

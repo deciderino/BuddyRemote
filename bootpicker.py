@@ -27,6 +27,9 @@ Host config fields (all optional; without ``bootpicker_enabled`` nothing changes
 
 ``label`` is the EFI entry name before the tab (from GET /boots), ``name`` is the
 tile text (renameable), ``sichtbar: false`` hides the tile. The key is never logged.
+Since 1.5.0-rc1 the boot tiles are grid tiles in ``aktionen`` (tiles.sync_boot_tiles);
+an entry may also carry the tile's ``pos`` / ``groesse`` while the switch is off, and the
+host ``bootpicker_last_id`` (the entry last started, for the OS pill in the card header).
 """
 from __future__ import annotations
 
@@ -181,9 +184,13 @@ def entries(host: dict) -> list:
     for e in raw if isinstance(raw, list) else []:
         if isinstance(e, dict) and isinstance(e.get("id"), str) and HEX4.fullmatch(e["id"]):
             label = str(e.get("label") or e["id"])
-            out.append({"id": e["id"].upper(), "label": label,
-                        "name": str(e.get("name") or "").strip(),
-                        "sichtbar": e.get("sichtbar", True) is not False})
+            item = {"id": e["id"].upper(), "label": label,
+                    "name": str(e.get("name") or "").strip(),
+                    "sichtbar": e.get("sichtbar", True) is not False}
+            for k in ("pos", "groesse"):       # 1.5.0-rc1: grid place kept while the switch is off
+                if k in e:
+                    item[k] = e[k]
+            out.append(item)
     return out
 
 
@@ -201,7 +208,8 @@ def merge_entries(old: list, live: list, default_name) -> list:
             used.add(hit)
             o = old[hit]
             out.append({"id": e["id"], "label": e["label"], "name": o.get("name") or default_name(e["label"]),
-                        "sichtbar": o.get("sichtbar", True)})
+                        "sichtbar": o.get("sichtbar", True),
+                        **{k: o[k] for k in ("pos", "groesse") if k in o}})
         else:
             out.append({"id": e["id"], "label": e["label"], "name": default_name(e["label"]), "sichtbar": True})
     out += [o for i, o in enumerate(old) if i not in used]

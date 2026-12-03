@@ -380,5 +380,11 @@
   "bp_res_no_match": "{title}: ブートエントリ {target} が見つかりません。ブートエントリを再取得してください。",
   "bp_res_ambiguous": "{title}: ブートエントリ {target} が一意ではありません。ブートエントリを再取得してください。",
   "bp_res_boot_failed": "{title}: bootpicker が起動コマンドを拒否しました。",
-  "bp_res_network": "{title}: bootpicker への接続に失敗しました。"
+  "bp_res_network": "{title}: bootpicker への接続に失敗しました。",
+  "bp_repair": "再ペアリング",
+  "bp_repair_tip": "このホストを MoonDeck Buddy と再ペアリングします (PIN)。ホストの登録はそのままです。",
+  "bp_key_show": "キーを表示",
+  "bp_key_hide": "キーを隠す",
+  "tray_boot_section": "起動先",
+  "tip_os_pill": "最後に bootpicker で起動: {name}"
 }

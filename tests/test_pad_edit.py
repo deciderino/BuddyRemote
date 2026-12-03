@@ -186,6 +186,49 @@ class PadEditTests(U.UiTestCase):
         w.edit_redo(); pump(5)
         self.assertEqual(moved, list(self.pos("h0", k)))
 
+    def _layout(self, hid="h0"):
+        ed = self.w.host_rows[hid].editor
+        src = ed._drag["new"] if ed._drag else self.host(hid)["aktionen"]
+        return {U.app.tiles.key(a): list(a["pos"]) for a in src if U.app.tiles.is_active(a)}
+
+    def test_tile_grab_steps_shift_neighbours(self):
+        """1.5.0-rc1 fix: each D-pad step starts from the previous one. The tile that is
+        passed slides into the cell just left; it does not jump to the grabbed tile's
+        original place and back on every step (and the far tile is not swapped to the
+        origin)."""
+        w, pe = self.w, self.pe
+        self.press("left"); self.press("a")
+        self.assertEqual(pe.key, "boot")
+        self.assertEqual(self._layout()["boot"], [0, 0])
+        self.press("x")
+        self.press("right")
+        lay = self._layout()
+        self.assertEqual((lay["boot"], lay["shutdown"]), ([1, 0], [0, 0]))
+        self.press("right")
+        lay = self._layout()
+        self.assertEqual((lay["boot"], lay["shutdown"], lay["neustart"]), ([2, 0], [0, 0], [1, 0]),
+                         "shutdown stays where it slid to, neustart takes the cell just left")
+        self.press("right")
+        self.press("a")                           # A drops too
+        self.assertIsNone(pe.grab)
+        lay = self._layout()
+        self.assertEqual([lay[k] for k in ("shutdown", "neustart", "standby", "boot")],
+                         [[0, 0], [1, 0], [2, 0], [3, 0]], "a row shift, not a swap with the origin")
+        w.edit_undo(); pump(5)
+        self.assertEqual(self._layout()["boot"], [0, 0], "one drop = one undo step")
+        self.assertEqual(self._layout()["standby"], [3, 0])
+
+    def test_tile_grab_steps_back_restores_and_cancel(self):
+        pe = self.pe
+        self.press("left"); self.press("a")
+        before = self._layout()
+        self.press("x"); self.press("right"); self.press("right"); self.press("left"); self.press("left")
+        self.assertEqual(self._layout(), before, "stepping back puts every tile back")
+        self.press("right"); self.press("down")
+        self.press("b")                           # cancel: the layout at grab time
+        self.assertIsNone(pe.grab)
+        self.assertEqual(self._layout(), before)
+
     def test_tile_grab_cancel(self):
         w, pe = self.w, self.pe
         self.press("left"); self.press("a")

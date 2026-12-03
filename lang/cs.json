@@ -380,5 +380,11 @@
   "bp_res_no_match": "{title}: položka spouštění {target} nenalezena. Zjisti položky spouštění znovu.",
   "bp_res_ambiguous": "{title}: položka spouštění {target} není jednoznačná. Zjisti položky spouštění znovu.",
   "bp_res_boot_failed": "{title}: bootpicker odmítl příkaz ke spuštění.",
-  "bp_res_network": "{title}: spojení s bootpickerem selhalo."
+  "bp_res_network": "{title}: spojení s bootpickerem selhalo.",
+  "bp_repair": "Znovu spárovat",
+  "bp_repair_tip": "Znovu spárovat tento host s MoonDeck Buddy (PIN). Záznam hostu zůstane stejný.",
+  "bp_key_show": "Zobrazit klíč",
+  "bp_key_hide": "Skrýt klíč",
+  "tray_boot_section": "Spustit do",
+  "tip_os_pill": "Naposledy spuštěno přes bootpicker: {name}"
 }

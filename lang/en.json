@@ -380,5 +380,11 @@
   "bp_res_no_match": "{title}: boot entry {target} not found. Please query the boot entries again.",
   "bp_res_ambiguous": "{title}: boot entry {target} is ambiguous. Please query the boot entries again.",
   "bp_res_boot_failed": "{title}: bootpicker rejected the boot command.",
-  "bp_res_network": "{title}: connection to bootpicker failed."
+  "bp_res_network": "{title}: connection to bootpicker failed.",
+  "bp_repair": "Pair again",
+  "bp_repair_tip": "Pair this host with MoonDeck Buddy again (PIN). The host entry stays the same.",
+  "bp_key_show": "Show key",
+  "bp_key_hide": "Hide key",
+  "tray_boot_section": "Start into",
+  "tip_os_pill": "Last started through bootpicker: {name}"
 }

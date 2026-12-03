@@ -50,7 +50,12 @@ TYPES = {
     "standby":          {"kind": "action", "action": "suspend"},
     "ruhezustand":      {"kind": "action", "action": "hibernate"},
     "steam_start_stop": {"kind": "action", "action": "steam"},   # steam_launch / steam_close toggle
+    # 1.5.0-rc1: one tile per bootpicker entry of the host, in the normal grid. Several
+    # tiles share this type; their key is "bp:<boot_id>" (see key()). Name, label and the
+    # entry list live in host["bootpicker_entries"]; sync_boot_tiles() keeps both in step.
+    "bootpicker_boot":  {"kind": "action", "action": "bootpicker"},
 }
+BOOT_DEFAULT_SIZE = "mittel"
 TYPE_ORDER = ("online_status", "boot", "shutdown", "neustart",
               "standby", "ruhezustand", "steam_start_stop")
 def _t(typ, size, col, row, visible=True):
@@ -172,6 +177,8 @@ def normalize(tiles):
         if not is_known(a):
             out.append(a)                    # unknown type (newer version): preserved as-is
             continue
+        if is_boot(a) and (not isinstance(a.get("boot_id"), str) or not a["boot_id"] or "dup" in a):
+            continue                         # broken boot tile (sync_boot_tiles re-creates it)
         if "dup" in a and not (TYPES[a["typ"]]["kind"] == "action" and isinstance(a["dup"], int)
                                and not isinstance(a["dup"], bool) and a["dup"] >= 1):
             continue                         # broken duplicate entry
@@ -182,7 +189,7 @@ def normalize(tiles):
         seen.add(key(a))
         b = dict(a)
         if b.get("groesse") not in SIZES:
-            b["groesse"] = defaults[b["typ"]]["groesse"]
+            b["groesse"] = BOOT_DEFAULT_SIZE if is_boot(b) else defaults[b["typ"]]["groesse"]
         b["sichtbar"] = bool(b.get("sichtbar", True))
         b["pos"] = list(b["pos"]) if _valid_pos(b.get("pos")) else None
         out.append(b)
@@ -226,17 +233,37 @@ def migrate_host(host: dict) -> bool:
     new = normalize(host["aktionen"])
     if new != host["aktionen"]:
         host["aktionen"] = new
-        return True
-    return changed
+        changed = True
+    return sync_boot_tiles(host) or changed
 
 
 def is_dup(tile) -> bool:
     return isinstance(tile, dict) and bool(tile.get("dup"))
 
 
+def is_boot(tile) -> bool:
+    """A bootpicker boot tile (1.5.0-rc1)."""
+    return isinstance(tile, dict) and tile.get("typ") == "bootpicker_boot"
+
+
 def key(tile) -> str:
-    """Unique key of a tile: "boot" for the original, "boot#2" for a duplicate."""
+    """Unique key of a tile: "boot" for the original, "boot#2" for a duplicate,
+    "bp:0001" for the boot tile of bootpicker entry 0001."""
+    if is_boot(tile):
+        return f'bp:{tile.get("boot_id", "")}'
     return f'{tile["typ"]}#{tile["dup"]}' if is_dup(tile) else tile["typ"]
+
+
+def type_of_key(k: str) -> str:
+    """Tile type of a key ("boot#2" -> "boot", "bp:0001" -> "bootpicker_boot")."""
+    return "bootpicker_boot" if k.startswith("bp:") else k.split("#")[0]
+
+
+def _rank(a) -> tuple:
+    """Default order: TYPE_ORDER, boot tiles after all built-in types (list order)."""
+    if is_boot(a):
+        return (len(TYPE_ORDER), 0)
+    return (TYPE_ORDER.index(a["typ"]), a.get("dup") or 0)
 
 
 def find(tiles, k):
@@ -315,7 +342,7 @@ def rows_used(tiles) -> int:
 def matching_template(tiles):
     """Name of the template the visible layout equals, or None (custom)."""
     def key(ts):
-        return sorted((a["typ"], a["groesse"], tuple(a["pos"])) for a in ts if is_active(a))
+        return sorted((a["typ"], a["groesse"], tuple(a["pos"])) for a in ts if is_active(a) and not is_boot(a))
     mine = key(tiles)
     for name in TEMPLATE_ORDER:
         if key(TEMPLATES[name]) == mine:
@@ -324,8 +351,22 @@ def matching_template(tiles):
 
 
 def apply_template(tiles, name):
-    """Use a template but keep unknown entries (preserved, at the end)."""
-    return template(name) + [a for a in tiles if not is_known(a)]
+    """Use a template but keep unknown entries (preserved, at the end). Boot tiles are
+    kept (visible ones move to the next free cells below the template)."""
+    out = template(name)
+    for a in tiles:
+        if is_boot(a):
+            b = dict(a)
+            if b.get("sichtbar", True):
+                spot = next_free(out, b["groesse"]) or next_free(out, "klein")
+                if spot is None:
+                    b["sichtbar"] = False
+                else:
+                    b["pos"] = spot
+                    if next_free(out, b["groesse"]) is None:
+                        b["groesse"] = "klein"
+            out.append(b)
+    return out + [a for a in tiles if not is_known(a)]
 
 
 # --- drag & drop ---------------------------------------------------------------------
@@ -401,8 +442,8 @@ MAX_DUPLICATES = 3      # per action
 
 def can_duplicate(tiles, idx) -> bool:
     a = tiles[idx]
-    if not is_active(a) or TYPES[a["typ"]]["kind"] != "action":
-        return False
+    if not is_active(a) or TYPES[a["typ"]]["kind"] != "action" or is_boot(a):
+        return False                         # boot tiles are never duplicated
     if sum(1 for b in tiles if is_known(b) and b["typ"] == a["typ"] and is_dup(b)) >= MAX_DUPLICATES:
         return False
     return next_free(tiles, a["groesse"]) is not None or next_free(tiles, "klein") is not None
@@ -445,7 +486,7 @@ def remove(tiles, idx):
 def _ordered_keys(tiles):
     """Visible tiles in default order (TYPE_ORDER), duplicates right after their original."""
     vis = [a for a in tiles if is_active(a)]
-    return [key(a) for a in sorted(vis, key=lambda a: (TYPE_ORDER.index(a["typ"]), a.get("dup") or 0))]
+    return [key(a) for a in sorted(vis, key=_rank)]
 
 
 def arrange(tiles, order, sizes=None):
@@ -482,10 +523,10 @@ def apply_preset(tiles, name):
     "grosszuegig": status mittel (breit if it is the only one), Wecken and Steam groß,
     the other actions mittel."""
     order = _ordered_keys(tiles)
-    status = [k for k in order if TYPES[k.split("#")[0]]["kind"] == "status"]
+    status = [k for k in order if TYPES[type_of_key(k)]["kind"] == "status"]
     sizes = {}
     for k in order:
-        typ = k.split("#")[0]
+        typ = type_of_key(k)
         if TYPES[typ]["kind"] == "status":
             sizes[k] = "breit" if (name == "grosszuegig" and len(status) == 1) else "mittel"
         elif name == "kompakt":
@@ -506,12 +547,12 @@ def auto_arrange(tiles, usage=None):
     Returns (new_tiles, "usage" | "default")."""
     usage = {k: v for k, v in (usage or {}).items() if isinstance(v, int) and v > 0}
     order = _ordered_keys(tiles)
-    status = [k for k in order if TYPES[k.split("#")[0]]["kind"] == "status"]
+    status = [k for k in order if TYPES[type_of_key(k)]["kind"] == "status"]
     acts = [k for k in order if k not in status]
     if not any(usage.get(k.split("#")[0]) for k in acts):
         return arrange(tiles, order), "default"
     originals = sorted((k for k in acts if "#" not in k),
-                       key=lambda k: (-usage.get(k, 0), TYPE_ORDER.index(k)))
+                       key=lambda k: (-usage.get(k, 0), order.index(k)))
     total = sum(usage.get(k, 0) for k in originals)
     sizes, ranked = {}, []
     for n, k in enumerate(originals):
@@ -531,7 +572,8 @@ def auto_arrange(tiles, usage=None):
 
 
 def action_type(action: str):
-    """Tile type for a main-window action key (for counting usage)."""
+    """Tile type for a main-window action key (for counting usage). Boot tiles count
+    under their own key ("bp:0001", see MainWindow.do_bootpicker)."""
     if action in ("steam_launch", "steam_close"):
         action = "steam"
     return next((typ for typ, info in TYPES.items() if info["action"] == action), None)
@@ -551,19 +593,106 @@ def online_state(result) -> str:
 
 
 # --- bootpicker boot tiles (1.5, optional per host) ---------------------------------------
-# A second kind of tile, generated from the host's cached bootpicker entries
-# (``host["bootpicker_entries"]``, see bootpicker.py) instead of ``aktionen``. They are
-# drawn in their own row below the grid, so the grid / collision / edit-mode code above
-# and the existing tiles stay exactly as they are. Renaming and hiding happen in the
-# host's connection dialog ("name" / "sichtbar" per entry). With the switch off (the
-# default, and every config from before 1.5) there are none.
+# Since 1.5.0-rc1 the boot tiles are normal grid tiles in ``aktionen`` (typ
+# "bootpicker_boot", key "bp:<boot_id>"): they move, resize and hide like every other
+# tile, are never duplicated and "Auto-arrange" may place them. host["bootpicker_entries"]
+# stays the list of entries (id, EFI label, tile name, shown flag) the connection dialog
+# edits; sync_boot_tiles() keeps both in step. With the switch off the boot tiles are
+# taken out of the grid; position and size wait in the entry for when it comes back on.
 BOOTPICKER_TYPE = "bootpicker_boot"
 
 
 def bootpicker_tiles(host: dict) -> list:
     """[{"typ": "bootpicker_boot", "label", "boot_id", "boot_label"}] for the visible
-    boot entries of ``host``; [] while its bootpicker switch is off."""
+    boot entries of ``host`` in grid order (row, then column); [] while its bootpicker
+    switch is off. Used for the tray menu and the OS pill."""
     import bootpicker  # no Qt; imported lazily so tiles.py stays standalone
-    return [{"typ": BOOTPICKER_TYPE, "label": e["name"] or e["label"],
-             "boot_id": e["id"], "boot_label": e["label"]}
-            for e in bootpicker.tiles_for(host)]
+    vis = {e["id"]: e for e in bootpicker.tiles_for(host)}
+    grid = [a for a in host.get("aktionen") or [] if is_boot(a) and is_active(a) and a.get("boot_id") in vis]
+    grid.sort(key=lambda a: (a["pos"][1], a["pos"][0]))
+    ids = [a["boot_id"] for a in grid] + [i for i in vis if i not in {a["boot_id"] for a in grid}]
+    return [boot_tile_info(vis[i]) for i in ids]
+
+
+def boot_tile_info(entry: dict) -> dict:
+    return {"typ": BOOTPICKER_TYPE, "label": entry["name"] or entry["label"],
+            "boot_id": entry["id"], "boot_label": entry["label"]}
+
+
+def boot_entry(host: dict, boot_id: str):
+    """The (cleaned) bootpicker entry of a boot tile, or None."""
+    import bootpicker
+    return next((e for e in bootpicker.entries(host) if e["id"] == boot_id), None)
+
+
+def sync_boot_tiles(host: dict, from_tiles: bool = False) -> bool:
+    """Bring the boot tiles in ``aktionen`` in step with ``bootpicker_entries``.
+
+    from_tiles=False (load, connection dialog saved): one tile per entry while the switch
+    is on (and a key is set); new ones go to the next free cell as "mittel"; the shown
+    flag comes from the entry. Tiles of unknown entries are removed. Switch off: every
+    boot tile leaves the grid, its pos/size/shown flag are kept in the entry.
+    from_tiles=True (after an edit-mode change / undo): the shown flag, pos and size of
+    each boot tile are copied back into its entry.
+    Hosts without any bootpicker field are never touched. Returns True if changed."""
+    import bootpicker
+    if not isinstance(host, dict) or "bootpicker_enabled" not in host:
+        return False
+    ts = host.get("aktionen") if isinstance(host.get("aktionen"), list) else None
+    if ts is None:
+        return False
+    raw = host.get("bootpicker_entries") if isinstance(host.get("bootpicker_entries"), list) else []
+    by_id = {}
+    for e in raw:
+        if isinstance(e, dict) and isinstance(e.get("id"), str):
+            by_id.setdefault(e["id"].upper(), e)
+    changed = False
+    if from_tiles:
+        for a in ts:
+            if is_boot(a) and a.get("boot_id") in by_id:
+                e = by_id[a["boot_id"]]
+                want = {"sichtbar": bool(a.get("sichtbar", True)), "groesse": a.get("groesse"),
+                        "pos": list(a["pos"]) if _valid_pos(a.get("pos")) else None}
+                for k, v in want.items():
+                    if e.get(k) != v:
+                        e[k] = v
+                        changed = True
+        return changed
+    on = bootpicker.enabled(host) and bool(host.get("bootpicker_key"))
+    ents = bootpicker.entries(host)
+    names = {e["id"]: e["name"] or e["label"] for e in ents}
+    keep, out = set(), []
+    for a in ts:
+        if not is_boot(a):
+            out.append(a)
+            continue
+        bid = a.get("boot_id")
+        e = by_id.get(bid) if isinstance(bid, str) else None
+        if not on or e is None or bid in keep:
+            if e is not None:               # remember the place for when it comes back
+                e["pos"] = list(a["pos"]) if _valid_pos(a.get("pos")) else e.get("pos")
+                e["groesse"] = a.get("groesse", e.get("groesse"))
+            changed = True
+            continue
+        keep.add(bid)
+        vis = e.get("sichtbar", True) is not False
+        name = names.get(bid, bid)
+        if bool(a.get("sichtbar", True)) != vis or a.get("name") != name:
+            a = dict(a)
+            a["sichtbar"] = vis              # a collision is resolved by normalize() below
+            a["name"] = name                 # display copy of the entry's tile name
+            changed = True
+        out.append(a)
+    if on:
+        for e in ents:
+            if e["id"] in keep:
+                continue
+            src = by_id.get(e["id"], {})
+            size = src.get("groesse") if src.get("groesse") in SIZES else BOOT_DEFAULT_SIZE
+            pos = src.get("pos") if _valid_pos(src.get("pos")) else None
+            out.append({"typ": BOOTPICKER_TYPE, "boot_id": e["id"], "name": names[e["id"]],
+                        "sichtbar": e["sichtbar"], "groesse": size, "pos": list(pos) if pos else None})
+            changed = True
+    if changed:
+        host["aktionen"] = normalize(out)
+    return changed

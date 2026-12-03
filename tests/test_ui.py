@@ -81,6 +81,7 @@ def setUpModule():
     for f in glob.glob(os.path.join(ROOT, "*.py")):
         shutil.copy(f, TMP)
     shutil.copytree(os.path.join(ROOT, "lang"), os.path.join(TMP, "lang"))
+    shutil.copytree(os.path.join(ROOT, "icons"), os.path.join(TMP, "icons"))
     os.makedirs(os.path.join(TMP, "cli"))
     open(os.path.join(TMP, ".attributed"), "w").close()
     with open(os.path.join(TMP, "config.json"), "w") as fh:
@@ -258,7 +259,7 @@ class EditModeTests(UiTestCase):
             dlg_cls.exec = orig_exec
         self.assertEqual(seen.get("title"), app.t("conn_title"))
         self.assertIsNone(seen.get("tpl"), "no tile editing in the connection dialog")
-        self.assertEqual(card_buttons(self.w.host_rows["h0"]), ["⚙"], "↑ ↓ are gone (cards are dragged in edit mode)")
+        self.assertEqual(card_buttons(self.w.host_rows["h0"]), ["[gear]"], "↑ ↓ are gone (cards are dragged in edit mode)")
 
 
 class CalmStatusTests(UiTestCase):
@@ -340,8 +341,9 @@ def saved():
 
 
 def card_buttons(row):
-    """Texts of the card's own management buttons (only ⚙ since 1.3)."""
-    return [b.text() for b in row.findChildren(app.QPushButton) if b.property("mgmt")]
+    """The card's own management buttons (only ⚙ since 1.3; an icon since 1.5.0-rc1):
+    their text, or "[name]" for an icon-only button."""
+    return [b.text() or f'[{b.property("iconName")}]' for b in row.findChildren(app.QPushButton) if b.property("mgmt")]
 
 
 def ini(key):
@@ -377,7 +379,7 @@ class CardReorderTests(UiTestCase):
 
     def test_arrows_gone_only_gear(self):
         for r in self.w.host_rows.values():
-            self.assertEqual(card_buttons(r), ["⚙"])
+            self.assertEqual(card_buttons(r), ["[gear]"])
 
     def test_drag_card_in_edit_mode(self):
         from PyQt6.QtCore import QPoint
@@ -1577,6 +1579,162 @@ class BootpickerUiTests(UiTestCase):
         self.assertEqual(row.bp_buttons, [])
         row = self._enable("h0", bootpicker_key="")
         self.assertEqual(row.bp_buttons, [])
+
+    # --- 1.5.0-rc1 ---------------------------------------------------------------
+    def test_boot_tiles_sit_in_the_grid(self):
+        row = self._enable("h0")
+        b, info = row.bp_buttons[0]
+        ts = self.host("h0")["aktionen"]
+        tile = ts[tiles.find(ts, "bp:0001")]
+        self.assertTrue(any(w is b for w, _ in row._tiles), "built as a grid tile")
+        idx = row.grid.indexOf(b)
+        self.assertGreaterEqual(idx, 0)
+        r, c, rs, cs = row.grid.getItemPosition(idx)
+        self.assertEqual(((c, r), (cs, rs)), (tuple(tile["pos"]), tiles.SIZES[tile["groesse"]]))
+        self.assertIn([b], [[x for x in nr if x is b] for nr in row.nav_rows], "in the grid's nav rows")
+        self.assertFalse(ts[tiles.find(ts, "bp:0002")]["sichtbar"], "hidden entry = hidden tile")
+
+    def test_boot_tile_edit_mode_move_no_duplicate(self):
+        self._enable("h0")
+        w = self.w
+        w.enter_edit_mode("h0"); pump(20)
+        ed = w.host_rows["h0"].editor
+        self.assertIn("bp:0001", ed.order())
+        w.edit_select("h0", "bp:0001")
+        w.edit_menu("h0", "bp:0001", app.QPoint(0, 0))
+        pump(5)
+        acts = {a.text(): a for a in w._menu.actions()}
+        self.assertFalse(acts[app.t("tile_duplicate")].isEnabled(), "boot tiles are never duplicated")
+        w._menu.close()
+        ts = self.host("h0")["aktionen"]
+        old = list(ts[tiles.find(ts, "bp:0001")]["pos"])
+        w.edit_key("h0", "down"); pump(5)
+        ts = self.host("h0")["aktionen"]
+        self.assertNotEqual(old, ts[tiles.find(ts, "bp:0001")]["pos"])
+        self.assertEqual(self.host("h0")["bootpicker_entries"][0]["pos"], ts[tiles.find(ts, "bp:0001")]["pos"])
+        w.edit_auto("h0"); pump(5)
+        ts = self.host("h0")["aktionen"]
+        self.assertTrue(tiles.is_active(ts[tiles.find(ts, "bp:0001")]), "auto-arrange keeps it")
+        w.exit_edit_mode(); pump(10)
+
+    def test_os_pill_only_while_on(self):
+        row = self._enable("h0", bootpicker_last_id="0001")
+        row.set_result({"ping": True, "buddy": True}); pump(3)
+        self.assertTrue(row.os_lbl.isVisibleTo(row))
+        self.assertEqual(row.os_lbl.text(), "Start Windows")
+        row.set_result({"ping": False, "buddy": False}); pump(3)
+        self.assertFalse(row.os_lbl.isVisibleTo(row), "PC off: no pill")
+        row = self._enable("h0", bootpicker_last_id=None)
+        row.set_result({"ping": True, "buddy": True}); pump(3)
+        self.assertFalse(row.os_lbl.isVisibleTo(row), "unknown: no pill")
+        row = self._enable("h0", bootpicker_last_id="0001", bootpicker_enabled=False)
+        row.set_result({"ping": True, "buddy": True}); pump(3)
+        self.assertFalse(row.os_lbl.isVisibleTo(row), "switch off: no pill")
+
+    def test_done_remembers_started_entry(self):
+        self._enable("h0")
+        self.w.on_bp_done("h0", "Gaming-PC", {"ok": True, "code": "sent", "boot_id": "0001",
+                                              "tile_id": "0001", "target": "Start Windows"})
+        pump(3)
+        self.assertEqual(self.host("h0")["bootpicker_last_id"], "0001")
+        self.assertEqual(saved()["hosts"][0]["bootpicker_last_id"], "0001")
+
+    def test_gear_is_an_icon(self):
+        for row in self.w.host_rows.values():
+            self.assertEqual(row.conn_btn.text(), "")
+            self.assertFalse(row.conn_btn.icon().isNull())
+            self.assertEqual(row.conn_btn.iconSize(), app.QSize(row.GEAR, row.GEAR))
+
+    def test_tray_flat_menu(self):
+        w = self.w
+        self._enable("h0")
+        w._update_tray_menu()
+        top = [a.text() for a in w.tray_menu.actions() if not a.isSeparator()]
+        self.assertNotIn(app.t("tray_hosts"), top, "no 'Hosts' level any more")
+        self.assertEqual(top[1:4], ["Gaming-PC", "Workstation", "HTPC"])
+        sub = next(a.menu() for a in w.tray_menu.actions() if a.text() == "Gaming-PC")
+        items = [a.text() for a in sub.actions() if not a.isSeparator()]
+        self.assertEqual(items[-2:], [app.t("tray_boot_section"), "Start Windows"])
+        head = next(a for a in sub.actions() if a.text() == app.t("tray_boot_section"))
+        self.assertFalse(head.isEnabled(), "section header only")
+        self.assertIsNone(head.menu())
+        sub2 = next(a.menu() for a in w.tray_menu.actions() if a.text() == "Workstation")
+        self.assertNotIn(app.t("tray_boot_section"), [a.text() for a in sub2.actions()])
+        # clicking a boot target = the tile click (same confirmation)
+        seen = []
+        orig = w.do_bootpicker
+        w.do_bootpicker = lambda h, tl: seen.append((h["id"], tl["boot_id"]))
+        try:
+            w._update_tray_menu()
+            sub = next(a.menu() for a in w.tray_menu.actions() if a.text() == "Gaming-PC")
+            next(a for a in sub.actions() if a.text() == "Start Windows").trigger()
+        finally:
+            w.do_bootpicker = orig
+        self.assertEqual(seen, [("h0", "0001")])
+
+    def test_tray_single_host_all_in_root(self):
+        w = self.w
+        self._enable("h0")
+        w.cfg["hosts"] = [self.host("h0")]
+        w._update_tray_menu()
+        acts = w.tray_menu.actions()
+        self.assertFalse(any(a.menu() for a in acts), "no submenu at all")
+        texts = [a.text() for a in acts if not a.isSeparator()]
+        self.assertEqual(texts[1], "Gaming-PC")
+        self.assertIn(app.t("wake"), texts)
+        self.assertIn("Start Windows", texts)
+        self.assertEqual(texts[-1], app.t("tray_quit"))
+
+    def test_dialog_scrolls_with_buttons_inside(self):
+        self._enable("h0")
+        dlg = app.HostDialog(self.host("h0"), self.w)
+        sa = dlg.findChild(app.QScrollArea, "dlgScroll")
+        self.assertIsNotNone(sa, "always one scroll area")
+        for b in (dlg.save_btn, dlg.cancel_btn, dlg.delete_btn):
+            self.assertTrue(sa.widget().isAncestorOf(b), "the buttons scroll with the contents")
+        scr = dlg.screen().availableGeometry().height()
+        self.assertLessEqual(dlg.height(), int(scr * 0.9))
+        dlg.bp_check.setChecked(False)
+        h_off = dlg.height()
+        dlg.bp_check.setChecked(True)
+        self.assertGreaterEqual(dlg.height(), h_off)
+        dlg.deleteLater()
+
+    def test_dialog_key_eye_toggle(self):
+        self._enable("h0")
+        dlg = app.HostDialog(self.host("h0"), self.w)
+        E = app.QLineEdit.EchoMode
+        self.assertEqual(dlg.bp_key_edit.echoMode(), E.Password)
+        self.assertFalse(dlg.bp_key_eye.icon().isNull())
+        dlg.bp_key_eye.trigger()
+        self.assertEqual(dlg.bp_key_edit.echoMode(), E.Normal)
+        self.assertEqual(dlg.bp_key_eye.toolTip(), app.t("bp_key_hide"))
+        dlg.bp_key_eye.trigger()
+        self.assertEqual(dlg.bp_key_edit.echoMode(), E.Password)
+        self.assertEqual(dlg.get_data()["bootpicker_key"], "k-1")
+        dlg.deleteLater()
+
+    def test_dialog_repair_only_with_bootpicker_same_host(self):
+        add = app.HostDialog(None, self.w)
+        self.assertIsNone(add.bp_pair_btn, "adding asks to pair anyway")
+        add.deleteLater()
+        dlg = app.HostDialog(self.host("h1"), self.w)
+        self.assertFalse(dlg.bp_pair_btn.isVisibleTo(dlg), "switch off: hidden")
+        dlg.bp_check.setChecked(True)
+        self.assertTrue(dlg.bp_pair_btn.isVisibleTo(dlg))
+        seen = []
+        orig = self.w.start_pairing
+        self.w.start_pairing = lambda h: seen.append(dict(h))
+        n = len(self.w.cfg["hosts"])
+        try:
+            dlg.ip_edit.setText("192.0.2.77")
+            dlg.bp_pair_btn.click()
+        finally:
+            self.w.start_pairing = orig
+        self.assertEqual(len(seen), 1)
+        self.assertEqual((seen[0]["id"], seen[0]["ip"]), ("h1", "192.0.2.77"), "same host entry, current IP")
+        self.assertEqual(len(self.w.cfg["hosts"]), n, "no second host entry")
+        dlg.deleteLater()
 
     def test_dialog_key_required_and_saved(self):
         dlg = app.HostDialog(self.host("h1"), self.w)

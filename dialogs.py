@@ -190,6 +190,48 @@ def fit_dialog_to_screen(dlg: QDialog):
     dlg.resize(inner.sizeHint().width() + sa.verticalScrollBar().sizeHint().width() + 4, max_h)
 
 
+def make_dialog_scrollable(dlg: QDialog, max_frac: float = 0.9):
+    """UI only (1.5.0-rc1, the ⚙ connection dialog): the whole contents, the button row
+    included, always sit in one scroll area, like the global settings on a small screen.
+    The dialog is as tall as its contents, at most ``max_frac`` of the screen; above that
+    it scrolls (the buttons scroll with the contents). refit_scrollable_dialog() after
+    the contents changed (e.g. a section shown)."""
+    if not dlg.layout():
+        return
+    inner = QWidget()
+    inner.setLayout(dlg.layout())  # reparents the existing layout and its widgets
+    inner.setObjectName("fitInner")
+    sa = QScrollArea()
+    sa.setObjectName("dlgScroll")
+    sa.setWidgetResizable(True)
+    sa.setFrameShape(QFrame.Shape.NoFrame)
+    sa.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+    sa.setWidget(inner)
+    sa.setStyleSheet("QScrollArea, QWidget#qt_scrollarea_viewport, QWidget#fitInner { background: transparent; }")
+    outer = QVBoxLayout(dlg)
+    outer.setContentsMargins(0, 0, 0, 0)
+    outer.addWidget(sa)
+    dlg._fit_scroll, dlg._fit_inner, dlg._fit_frac = sa, inner, max_frac
+    refit_scrollable_dialog(dlg)
+
+
+def refit_scrollable_dialog(dlg: QDialog):
+    """Size a dialog of make_dialog_scrollable() to its contents (capped by the screen)."""
+    sa, inner = getattr(dlg, "_fit_scroll", None), getattr(dlg, "_fit_inner", None)
+    if sa is None or inner is None:
+        dlg.adjustSize()
+        return
+    scr = dlg.screen() or QApplication.primaryScreen()
+    max_h = int(scr.availableGeometry().height() * dlg._fit_frac) if scr else 10 ** 6
+    inner.layout().activate()
+    hint = inner.sizeHint()
+    need_h = max(hint.height(), inner.minimumSizeHint().height())
+    bar = sa.verticalScrollBar().sizeHint().width() if need_h > max_h else 0
+    w = max(hint.width() + bar + 4, dlg.width() if dlg.isVisible() else 0)
+    dlg.setMinimumWidth(hint.width() + bar + 4)
+    dlg.resize(w, min(need_h + 2, max_h))
+
+
 def license_files() -> list:
     """Bundled third-party license texts: AppImage usr/share/licenses/BuddyRemote
     (also bundled next to the program as "licenses"); dev run: packaging/linux/licenses

@@ -380,5 +380,11 @@
   "bp_res_no_match": "{title}: entrada de arranque {target} no encontrada. Vuelve a consultar las entradas de arranque.",
   "bp_res_ambiguous": "{title}: la entrada de arranque {target} es ambigua. Vuelve a consultar las entradas de arranque.",
   "bp_res_boot_failed": "{title}: bootpicker rechazó la orden de arranque.",
-  "bp_res_network": "{title}: falló la conexión con bootpicker."
+  "bp_res_network": "{title}: falló la conexión con bootpicker.",
+  "bp_repair": "Volver a vincular",
+  "bp_repair_tip": "Vincular de nuevo este host con MoonDeck Buddy (PIN). La entrada del host no cambia.",
+  "bp_key_show": "Mostrar clave",
+  "bp_key_hide": "Ocultar clave",
+  "tray_boot_section": "Iniciar en",
+  "tip_os_pill": "Iniciado por última vez con bootpicker: {name}"
 }

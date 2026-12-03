@@ -296,8 +296,6 @@ class Migration(unittest.TestCase):
         self.assertEqual(h["aktionen"], tiles.TEMPLATES["standard"])
 
 
-if __name__ == "__main__":
-    unittest.main()
 
 
 class ReflowTests(unittest.TestCase):
@@ -731,3 +729,60 @@ class LayoutRevisionTests(unittest.TestCase):
         self.assertTrue(no_overlap(new))
         h = self.host(new, rev=tiles.LAYOUT_REV)
         self.assertFalse(tiles.migrate_host(h))
+
+
+class BootTileTests(unittest.TestCase):
+    """1.5.0-rc1: bootpicker boot tiles live in the normal grid."""
+    def _ts(self):
+        ts = tiles.template()
+        ts.append({"typ": "bootpicker_boot", "boot_id": "0001", "name": "Windows", "sichtbar": True,
+                   "groesse": "mittel", "pos": [2, 1]})
+        ts.append({"typ": "bootpicker_boot", "boot_id": "0002", "name": "Linux", "sichtbar": True,
+                   "groesse": "mittel", "pos": [0, 2]})
+        return tiles.normalize(ts)
+
+    def test_keys_and_no_duplicate(self):
+        ts = self._ts()
+        self.assertEqual([tiles.key(a) for a in ts if tiles.is_boot(a)], ["bp:0001", "bp:0002"])
+        i = tiles.find(ts, "bp:0001")
+        self.assertFalse(tiles.can_duplicate(ts, i))
+        self.assertEqual(tiles.duplicate(ts, i)[1], "blocked")
+        self.assertEqual(tiles.type_of_key("bp:0001"), "bootpicker_boot")
+
+    def test_move_resize_hide(self):
+        ts = self._ts()
+        i = tiles.find(ts, "bp:0002")
+        new, res = tiles.move(ts, i, 1, 0)
+        self.assertEqual((res, new[i]["pos"]), ("ok", [1, 2]))
+        new, res = tiles.resize(new, i, "gross")
+        self.assertIn(res, ("ok", "moved"))
+        new, res = tiles.remove(new, i)
+        self.assertEqual(res, "hidden", "a boot tile is hidden, never deleted")
+
+    def test_auto_arrange_and_presets_place_boot_tiles(self):
+        ts = self._ts()
+        for new in (tiles.auto_arrange(ts, {"bp:0001": 9, "boot": 1})[0], tiles.apply_preset(ts, "kompakt"),
+                    tiles.apply_preset(ts, "grosszuegig"), tiles.auto_arrange(ts, {})[0]):
+            vis = [a for a in new if tiles.is_active(a)]
+            self.assertEqual(len([a for a in vis if tiles.is_boot(a)]), 2)
+            used = [tiles.cells(a["pos"], a["groesse"]) for a in vis]
+            self.assertEqual(sum(len(c) for c in used), len(set().union(*used)), "no overlap")
+        new, mode = tiles.auto_arrange(ts, {"bp:0001": 9, "boot": 1})
+        self.assertEqual(mode, "usage")
+        a = new[tiles.find(new, "bp:0001")]
+        self.assertEqual((a["pos"], a["groesse"]), ([0, 0], "gross"), "most used first")
+
+    def test_template_keeps_boot_tiles(self):
+        ts = self._ts()
+        new = tiles.apply_template(ts, "minimal")
+        self.assertEqual(sorted(tiles.key(a) for a in new if tiles.is_boot(a)), ["bp:0001", "bp:0002"])
+        self.assertEqual(tiles.matching_template(new), "minimal")
+
+    def test_broken_boot_tile_dropped(self):
+        ts = tiles.normalize(tiles.template() + [{"typ": "bootpicker_boot", "sichtbar": True, "groesse": "klein",
+                                                  "pos": [0, 3]}])
+        self.assertFalse(any(tiles.is_boot(a) for a in ts))
+
+
+if __name__ == "__main__":
+    unittest.main()

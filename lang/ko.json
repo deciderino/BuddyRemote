@@ -380,5 +380,11 @@
   "bp_res_no_match": "{title}: 부팅 항목 {target}을(를) 찾을 수 없습니다. 부팅 항목을 다시 조회하세요.",
   "bp_res_ambiguous": "{title}: 부팅 항목 {target}이(가) 모호합니다. 부팅 항목을 다시 조회하세요.",
   "bp_res_boot_failed": "{title}: bootpicker가 부팅 명령을 거부했습니다.",
-  "bp_res_network": "{title}: bootpicker 연결 실패."
+  "bp_res_network": "{title}: bootpicker 연결 실패.",
+  "bp_repair": "다시 페어링",
+  "bp_repair_tip": "이 호스트를 MoonDeck Buddy와 다시 페어링합니다(PIN). 호스트 항목은 그대로 유지됩니다.",
+  "bp_key_show": "키 표시",
+  "bp_key_hide": "키 숨기기",
+  "tray_boot_section": "부팅 대상",
+  "tip_os_pill": "마지막으로 bootpicker로 시작: {name}"
 }
