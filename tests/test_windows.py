@@ -91,6 +91,11 @@ class BackendTests(unittest.TestCase):
         self.assertTrue(b.is_newer_version("1.5", "1.5.0-beta1"), "final release replaces the beta")
         self.assertTrue(b.is_newer_version("1.5.0", "1.5.0-beta1"))
         self.assertFalse(b.is_newer_version("1.5.0-beta1", "1.5.0-beta1"))
+        # 1.5.0-rc1: same rules
+        self.assertTrue(b.is_prerelease("1.5.0-rc1"))
+        self.assertTrue(b.is_newer_version("1.5.0-rc1", "1.4.1"))
+        self.assertFalse(b.is_newer_version("1.4", "1.5.0-rc1"), "Latest 1.4 never offered over the rc")
+        self.assertTrue(b.is_newer_version("1.5", "1.5.0-rc1"))
         # unchanged 1.3.1 behaviour
         self.assertTrue(b.is_newer_version("1.3.2", "1.3.1"))
         self.assertFalse(b.is_newer_version("1.3.1", "1.3.1"))

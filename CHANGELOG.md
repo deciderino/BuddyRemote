@@ -3,9 +3,30 @@
 All notable changes to BuddyRemote are documented in this file.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
-Versions are plain numbers (`1.0`, `1.2`, `1.3`, `1.3.1`, `1.4`, `1.4.1`); there was no 1.1 release. Pre-releases carry a suffix (`1.4-preview5`, `1.5.0-beta1`).
+Versions are plain numbers (`1.0`, `1.2`, `1.3`, `1.3.1`, `1.4`, `1.4.1`); there was no 1.1 release. Pre-releases carry a suffix (`1.4-preview5`, `1.5.0-beta1`, `1.5.0-rc1`).
 
 ## [Unreleased]
+
+## [1.5.0-rc1] - 2026-12-03
+
+Pre-release (release candidate). Everything from 1.5.0-beta1, plus the following.
+
+### Changed
+
+- **Boot tiles are normal grid tiles.** The bootpicker boot tiles no longer sit in an extra row below the card: they are part of the tile grid (new tiles go to the next free place as Medium). In edit mode they move, resize and hide like every other tile, and "Arrange" (Compact, Spacious, by usage) places them too; boot tiles count their own usage. They cannot be duplicated. Hiding a boot tile in edit mode and unticking it in the connection settings are the same switch. With the bootpicker switch off the boot tiles leave the grid and come back at the same place when it is switched on again. Stored in `aktionen` as `{"typ": "bootpicker_boot", "boot_id": ...}`; older versions keep such entries untouched and ignore them.
+- **Flatter tray menu.** The "Hosts" level is gone: every host is a submenu directly in the tray menu, and with only one host its actions are in the tray menu itself under the host name. Hosts with bootpicker get a "Start into" section (a heading, not a submenu) with their visible boot targets in grid order; a click works like the tile, with the same confirmation.
+- **Connection settings scroll.** The ⚙ dialog always sits in one scroll area capped at 90 % of the screen, and the buttons (Delete host, Save, Cancel) scroll with the contents, like the global settings. Switching bootpicker on or off resizes the dialog instead of growing past the screen.
+- **Gear icon.** The ⚙ button on the cards is a bundled line icon (`icons/gear.svg`) instead of the ⚙ text glyph, which some UI fonts do not have. Same 48 px button.
+
+### Added
+
+- **Show / hide the bootpicker key.** An eye in the key field switches between dots and plain text.
+- **"Pair again"** in the bootpicker section of the connection settings (only while the switch is on): runs the normal pairing with PIN for this host again, with the IP and port from the dialog. The host entry and the global client id stay the same; no second host is added.
+- **OS pill.** For bootpicker hosts, while the PC is on, a second pill next to the IP shows the boot target BuddyRemote started last (`bootpicker_last_id`). Nothing is shown while the PC is off or before the first start. MoonDeck Buddy does not report the running OS, so the pill can be out of date if another system was picked at the PC itself.
+
+### Fixed
+
+- **Moving tiles with a controller.** After grabbing a tile with X, every D-pad step was computed from the layout at grab time, so each tile you passed jumped to the grabbed tile's original place and back on the next step, and a move over several cells swapped the far tile with the origin instead of shifting the tiles in between. Each step now starts from the previous one: the tile you pass slides into the cell you just left. Stepping back restores the layout, B still puts everything back as it was at grab time, X or A drops, and one drop is one undo step. Mouse and touch dragging are unchanged. The grab stays a press toggle (no holding).
 
 ## [1.5.0-beta1] - 2026-12-02
 

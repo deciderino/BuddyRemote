@@ -1,6 +1,6 @@
 # BuddyRemote manual
 
-This manual covers BuddyRemote **1.5.0-beta1** (pre-release) in detail. For a short overview, see the [README](../README.md).
+This manual covers BuddyRemote **1.5.0-rc1** (pre-release) in detail. For a short overview, see the [README](../README.md).
 
 **Contents**
 
@@ -88,9 +88,10 @@ To change a host's name, IP address, MAC address or Buddy port later, or to dele
 - **Host cards:** one card per PC with its name, optionally the IP address, and the tiles.
 - **Status dot** next to the host name: **green** = ready, **orange** = the PC is on but MoonDeck Buddy isn't answering, **grey** = off. Hover the dot or the name for details (ping, Buddy, time of the last check). In the orange state, a line "Buddy not answering · ⓘ Details" explains what to check. The dot is also orange when MoonDeck Buddy answers but speaks a different version than BuddyRemote expects; the line then says which side to update (see [Troubleshooting](#troubleshooting)).
 - **"▶ Steam running"** appears in the card header while Steam runs on the host (can be turned off in Settings).
+- **OS pill** (bootpicker hosts only): while the PC is on, a second pill next to the IP shows the boot target BuddyRemote started last (for example "Start Windows"). It is hidden while the PC is off or nothing was started yet. If you pick another system at the PC itself, the pill can be out of date.
 - **Log:** "▸ Log (Ctrl+L)" opens the log panel. Drag its top edge to resize it; double-click the edge to reset the height.
 - **Status bar:** the current state (Ready, Action running …, Editing), the number of hosts online, the refresh interval and whether the MoonDeck CLI is available ("Custom CLI ⚠" while a custom CLI is set).
-- **System tray:** BuddyRemote can stay in the tray. The tray icon turns green when MoonDeck Buddy is reachable on at least one host.
+- **System tray:** BuddyRemote can stay in the tray. The tray icon turns green when MoonDeck Buddy is reachable on at least one host. The tray menu lists each host directly with its actions (with only one host, everything is in the menu itself); hosts with bootpicker get a **Start into** section with their boot targets.
 
 The status is checked every 30 seconds by default (10–300 s, configurable). Buttons that can't do anything right now are greyed out; hover them to see why (for example "PC is already on" on Wake).
 
@@ -137,6 +138,7 @@ Press **✎** (Ctrl+E), or press and hold a tile on a touch screen. ✎ turns in
 
 - **Move:** everything with a **⠿** grip can be dragged: tiles, whole host cards (by the header) and the toolbar buttons. While you drag a tile, the free places are outlined and the other tiles make room. An invalid drop springs back; Esc cancels a drag.
 - **Select:** click a tile. The arrow keys move the selected tile; Ctrl+↑/↓ moves the focused card, Ctrl+←/→ a toolbar button.
+- **With a gamepad** the edit mode has levels, and **B** always goes one level back: on the **cards** (up/down picks a card, **A** enters its tiles, **X** grabs the card, **B** leaves edit mode) and on the **tiles** (the D-pad picks a tile, **A** selects it and a second **A** opens its menu, **X** grabs it, **B** goes back to the cards). Grabbing is a press, not a hold: **X** grabs, the D-pad moves the tile one cell per press, **X** or **A** drops it, **B** cancels and everything goes back. A tile you pass slides into the cell you just left. The hint bar always shows the current level and buttons. The tile menu also has **Move** (arrow keys, Enter, Esc) for controllers without an X button in the current Steam layout.
 - **Edit toolbar:** **Size**, **+ Duplicate**, **Hide** (or **Delete** for a duplicate), **Show hidden**, **Template**, **Arrange**. Right-click a tile for the same options.
 - **Duplicates:** an action can be added up to 3 extra times, for example a second Wake tile.
 - **Arrange:** the layouts **Compact** and **Spacious**, or arrange the tiles by how often you use them.
@@ -147,13 +149,14 @@ Press **✎** (Ctrl+E), or press and hold a tile on a touch screen. ✎ turns in
   <img src="screenshots/edit-mode.png" alt="Edit mode: grips on toolbar buttons, cards and tiles, hint bar with undo and redo, edit toolbar" width="600">
 </p>
 
-### Bootpicker (optional, 1.5.0-beta1)
+### Bootpicker (optional, since 1.5.0-beta1)
 
 For PCs that boot through the bootpicker stick. Off by default; with the switch off nothing on the card changes.
 
-1. ⚙ on the card → switch **Bootpicker** on, enter the **key** (the same value as `token=` in `EFI/bootpicker/bootpicker.conf` on the stick; required) and, if changed, the **port** (default 8765).
+1. ⚙ on the card → switch **Bootpicker** on, enter the **key** (the same value as `token=` in `EFI/bootpicker/bootpicker.conf` on the stick; required; the eye in the field shows or hides it) and, if changed, the **port** (default 8765). The dialog scrolls on small screens; its buttons scroll with the contents.
 2. Start the PC into the bootpicker window and press **Query boot entries**. BuddyRemote stores the id and name of every entry. Outside the window (PC off, or an OS already running) it only says so and keeps the stored list.
-3. Every entry becomes a tile ("Start Windows Boot Manager") in a row below the normal tiles. Rename it or untick it to hide it in the same dialog.
+3. Every entry becomes a tile ("Start Windows Boot Manager") in the normal tile grid (size Medium at the next free place). Rename it or untick it to hide it in the same dialog. In edit mode boot tiles move, resize and hide like any other tile and **Arrange** places them too; they cannot be duplicated. With the switch off they leave the card and come back at the same place when it is switched on again.
+4. **Pair again** (in the same section) runs the normal pairing with PIN for this host again, for example after reinstalling an OS. The host entry stays the same; no second host is added.
 
 A click on a boot tile: PC off → **Wake** (needs the MAC, like the Wake tile), OS running → **Restart** (asks first, like Restart), already in the bootpicker window → directly. Then BuddyRemote asks the bootpicker about every 1.5 s, picks the entry (same id, otherwise the same name) and starts it. If MoonDeck Buddy answers first, the window was missed and the default OS runs ("Bootpicker missed"); after about 3 minutes BuddyRemote gives up. A wrong key shows "rejects the key (401)".
 

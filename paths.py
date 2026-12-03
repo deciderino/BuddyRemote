@@ -4,9 +4,11 @@ import os
 import sys
 from pathlib import Path
 
-# Plain numbers for releases ("1.3.1", "1.4", "1.4.1"); "1.4-previewN" and "1.5.0-betaN" are
-# GitHub pre-releases (backend.is_newer_version: 1.5 > 1.5.0-beta1 > 1.4.1 > 1.4 > 1.4-preview5).
-APP_VERSION = "1.5.0-beta1"
+# Plain numbers for releases ("1.3.1", "1.4", "1.4.1"); "1.4-previewN", "1.5.0-betaN" and
+# "1.5.0-rcN" are GitHub pre-releases (backend.is_newer_version: 1.5 > 1.5.0-rc1 > 1.4.1 > 1.4;
+# pre-releases of the same number are not ordered among each other, the update check
+# only looks at the latest full release).
+APP_VERSION = "1.5.0-rc1"
 IS_WINDOWS = sys.platform == "win32"
 
 
